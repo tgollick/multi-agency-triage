@@ -1,0 +1,87 @@
+case_id,alert_created_date,last_reviewed_date,full_name,dob,nhs_no,home_postcode,alert_level,risk_category,lead_social_worker,restricted_flag,active_flag,case_notes
+LA-SG-5044,10/11/2026,2026-11-29,George Robinson,1956-04-29,5745299126,BN1 4MN,Vulnerable Adult,NEGLECT,M. Davies,true,Y,Historical flag - review due next month.
+LA-SG-5034,2026-09-28,02/12/2026,"GREEN, Jack",09/06/1974,722 683 8850,PO1 3CD,STATUTORY_ADULT,HOUSING_CRISIS,H. Patel,FALSE,Y,Historical flag - review due next month.
+LA-SG-5080,25/08/2026,2026-12-06,"ALI, Lily",1992-02-29,4251778529,so152kl,Vulnerable Adult,DOMESTIC_ABUSE,M. Davies,FALSE,Y,Escalated following repeated emergency calls.
+LA-SG-5027,2026-11-08,07/12/2026,"WARD, Daniel",23-Jan-1985,NOT_RECORDED,BN2  1PQ,Vulnerable Adult,DOMESTIC_ABUSE,H. Patel,true,Y,Multi-agency risk panel reviewed.
+LA-SG-5076,2026-07-25,2026-12-07,Megan Wood,11/11/1994,543 098 0501,CT9  1TU,Vulnerable Adult,NEGLECT,M. Davies,FALSE,N,Escalated following repeated emergency calls.
+LA-SG-5060,27/10/2026,01/12/2026,Jack Ward,06/02/1946,775-204-7112,CT1 2RS,VULNERABLE_ADULT,DOMESTIC_ABUSE,H. Patel,true,N,Multi-agency risk panel reviewed.
+LA-SG-5041,2026-11-15,2026-12-12,Olivia Green,1954-09-23,,CT1  2RS,CHILD_PROTECTION,SELF_HARM,J. Gallagher,N,N,Historical flag - review due next month.
+LA-SG-5024,2026-09-27,02/12/2026,"WILSON, Megan",28/07/2002,NOT_RECORDED, CT9 1TU ,Vulnerable Adult,NEGLECT,H. Patel,Y,yes,Historical flag - review due next month.
+LA-SG-5023,06/08/2026,2026-12-09,Noah Davies,17-Apr-2001,4669784803,PO2  8EF,STATUTORY_ADULT,DOMESTIC_ABUSE,S. Okafor,N,Y,Support worker visits twice weekly.
+LA-SG-5054,2026-08-08,05/12/2026,Charlie Williams,03/05/2001,799-552-7179,BN1 4MN,CHILD_PROTECTION,DOMESTIC_ABUSE,S. Okafor,N,Y,Escalated following repeated emergency calls.
+LA-SG-5033,2026-07-06,2026-12-02,Jonathan Roberts,1971-09-08,427 677 3598,BN1 4MN,STATUTORY_ADULT,HOUSING_CRISIS,M. Davies,true,Y,Historical flag - review due next month.
+LA-SG-5058,2026-08-09,2026-12-05,"HILL, David",1971-11-29,458-957-8298, GU1 3ZA ,VULNERABLE_ADULT,HOUSING_CRISIS,J. Gallagher,FALSE,Y,Historical flag - review due next month.
+LA-SG-5010,20/10/2026,29/11/2026,Mohammed Smith,13-Jun-1986,697 703 4823,SO15 2KL,STATUTORY_ADULT,DOMESTIC_ABUSE,H. Patel,N,Y,Support worker visits twice weekly.
+LA-SG-5048,09/09/2026,13/12/2026,Callum Wilson,20-May-1976,448 652 8166,PO5 3AB,VULNERABLE_ADULT,NEGLECT,M. Davies,true,Y,Support worker visits twice weekly.
+LA-SG-5016,06/11/2026,2026-12-01,"TAYLOR, Kieran",06-Nov-1963,NULL,CT9 1TU,CHILD_PROTECTION,HOUSING_CRISIS,R. Bennett,N,Y,Multi-agency risk panel reviewed.
+LA-SG-5077,19/07/2026,2026-12-11,"HUGHES, Leo",20/08/1983,651 154 4796,CT1 2RS,CHILD_PROTECTION,SELF_HARM,M. Davies,N,Y,Historical flag - review due next month.
+LA-SG-5059,21/11/2026,2026-12-07,"BENNETT, Mohammed",10/02/2004,,PO1 3CD,CHILD_PROTECTION,EXPLOITATION,J. Gallagher,true,Y,Escalated following repeated emergency calls.
+LA-SG-5034,2026-09-28,02/12/2026,"GREEN, Jack",09/06/1974,722 683 8850,PO1 3CD,STATUTORY_ADULT,HOUSING_CRISIS,H. Patel,FALSE,Y,Historical flag - review due next month.
+LA-SG-5055,2026-11-28,13/12/2026,"CLARKE, Mia",19/08/1960,781 177 5891,PO5 3AB,Vulnerable Adult,DOMESTIC_ABUSE,M. Davies,N,Y,Support worker visits twice weekly.
+LA-SG-5029,01/09/2026,03/12/2026,"ROBINSON, Megan",1962-02-06,5146584044,CT1  2RS,Vulnerable Adult,EXPLOITATION,J. Gallagher,Y,yes,Support worker visits twice weekly.
+LA-SG-5028,2026-12-06,2026-12-12,"SMITH, Megan",13-Oct-1981,NOT_RECORDED,GU1 3ZA,Vulnerable Adult,NEGLECT,J. Gallagher,N,N,Historical flag - review due next month.
+LA-SG-5055,2026-11-28,13/12/2026,"CLARKE, Mia",19/08/1960,781 177 5891,PO5 3AB,Vulnerable Adult,DOMESTIC_ABUSE,M. Davies,N,Y,Support worker visits twice weekly.
+LA-SG-5074,01/11/2026,06/12/2026,Arthur Khan,1984-10-11,NOT_RECORDED,BN1 4MN,VULNERABLE_ADULT,SELF_HARM,H. Patel,N,Y,Historical flag - review due next month.
+LA-SG-5018,25/07/2026,12/12/2026,Freya Ali,25-Oct-1977,NOT_RECORDED,PO1 3CD,STATUTORY_ADULT,EXPLOITATION,S. Okafor,true,Y,Support worker visits twice weekly.
+LA-SG-5045,2026-06-27,29/11/2026,Priya White,31/10/1968,4249947173,gu13za,VULNERABLE_ADULT,HOUSING_CRISIS,S. Okafor,true,Y,Historical flag - review due next month.
+LA-SG-5031,2026-07-14,2026-12-03,"WARD, Gemma",04/08/1947,,CT9 1TU,Vulnerable Adult,EXPLOITATION,H. Patel,Y,Y,Support worker visits twice weekly.
+LA-SG-5068,2026-12-03,2026-11-30,Jessica Hughes,13-Nov-1945,,PO1 3CD,VULNERABLE_ADULT,HOUSING_CRISIS,H. Patel,Y,N,Escalated following repeated emergency calls.
+LA-SG-5013,2026-07-05,08/12/2026,Freya Bennett,2000-08-01,5174612006,BN2  1PQ,CHILD_PROTECTION,DOMESTIC_ABUSE,M. Davies,N,N,Escalated following repeated emergency calls.
+LA-SG-5070,22/07/2026,2026-12-03,"WARD, Freya",1969-06-27,756-272-9808,SO15 2KL,CHILD_PROTECTION,NEGLECT,R. Bennett,N,Y,Multi-agency risk panel reviewed.
+LA-SG-5078,2026-11-03,2026-12-02,George Clarke,2003-04-24,NULL,SO14 1JQ,Vulnerable Adult,DOMESTIC_ABUSE,H. Patel,N,Y,Multi-agency risk panel reviewed.
+LA-SG-5035,20/11/2026,2026-12-03,Muhammad Patel,03-Dec-1977,NOT_RECORDED,so152kl,CHILD_PROTECTION,NEGLECT,R. Bennett,N,yes,Support worker visits twice weekly.
+LA-SG-5022,29/09/2026,2026-12-03,Freya Taylor,28-Dec-1980,,PO5,VULNERABLE_ADULT,HOUSING_CRISIS,S. Okafor,N,Y,Multi-agency risk panel reviewed.
+LA-SG-5005,03/12/2026,2026-12-07,"PATEL, David",17/02/1966,,ME4  4VW,VULNERABLE_ADULT,NEGLECT,S. Okafor,N,Y,Adult social care dementia support package active.
+LA-SG-5046,22/10/2026,2026-12-08,"O'CONNOR, Freya",21/06/1998,528 421 0204,po12ab,CHILD_PROTECTION,EXPLOITATION,M. Davies,Y,Y,Historical flag - review due next month.
+LA-SG-5032,2026-06-23,10/12/2026,"EVANS, Amelia",07-Jun-1967,NULL,PO1  2AB,CHILD_PROTECTION,EXPLOITATION,R. Bennett,FALSE,Y,Escalated following repeated emergency calls.
+LA-SG-5043,06/07/2026,2026-12-11,"BROWN, Liam",28/02/1977,NOT_RECORDED,SO14 1JQ,CHILD_PROTECTION,DOMESTIC_ABUSE,H. Patel,FALSE,yes,Multi-agency risk panel reviewed.
+LA-SG-5039,2026-08-08,2026-12-09,Arthur Roberts,03-Jun-1984,615 186 4492,BN2 1PQ,STATUTORY_ADULT,EXPLOITATION,J. Gallagher,FALSE,yes,Escalated following repeated emergency calls.
+LA-SG-5038,14/11/2026,02/12/2026,Callum Walker,06-May-1990,4164005246,BN1 4MN,STATUTORY_ADULT,HOUSING_CRISIS,R. Bennett,N,yes,Escalated following repeated emergency calls.
+LA-SG-5007,21/08/2026,02/12/2026,Rebecca Wood,01-Jun-1962,NULL,po53ab,VULNERABLE_ADULT,HOUSING_CRISIS,R. Bennett,N,N,Support worker visits twice weekly.
+LA-SG-5019,12/10/2026,12/12/2026,"COOPER, Gemma",1949-07-04,472 788 9579,BN2,Vulnerable Adult,NEGLECT,H. Patel,FALSE,N,Support worker visits twice weekly.
+LA-SG-5057,2026-11-16,2026-12-11,"HILL, Harry",04-Jul-2002,,SO14  1JQ,CHILD_PROTECTION,DOMESTIC_ABUSE,H. Patel,N,Y,Escalated following repeated emergency calls.
+LA-SG-5004,05/07/2026,2026-12-01,Chloe Jenkins,2001-08-22,7184959310, PO1 2AB ,VULNERABLE_ADULT,DOMESTIC_ABUSE,R. Bennett,Y,Y,MARAC high-risk flag. Do not disclose location to third parties.
+LA-SG-5075,18/09/2026,07/12/2026,Isla Wilson,18/06/1981,NOT_RECORDED,BN1 4MN,CHILD_PROTECTION,DOMESTIC_ABUSE,M. Davies,N,N,Historical flag - review due next month.
+LA-SG-9991,2026-11-01,2026-12-01,BROKEN_EXPORT_ROW_ONLY_FOUR_COLS
+LA-SG-5047,23/06/2026,10/12/2026,Sophie Lewis,06/09/1948,782 071 5189,bn14mn,Vulnerable Adult,SELF_HARM,S. Okafor,true,Y,Support worker visits twice weekly.
+LA-SG-5037,2026-09-29,12/12/2026,Sarah Wilson,1988-08-07,5278248963,GU1  3ZA,CHILD_PROTECTION,EXPLOITATION,H. Patel,N,Y,Support worker visits twice weekly.
+LA-SG-5014,06/10/2026,06/12/2026,Luke Hill,15-May-1953,777-360-2603,ME1 1XY,VULNERABLE_ADULT,HOUSING_CRISIS,S. Okafor,Y,yes,Historical flag - review due next month.
+LA-SG-5021,2026-09-19,30/11/2026,Thomas Williams,08/03/1982,,ct91tu,STATUTORY_ADULT,SELF_HARM,M. Davies,true,Y,Escalated following repeated emergency calls.
+LA-SG-5002,2026-06-29,09/12/2026,"SMITH, Jonathan",11/03/1994,4043321813,PO5 3AB,STATUTORY_ADULT,SELF_HARM,S. Okafor,Y,Y,Active Section 42 safeguarding enquiry; high crisis escalation risk.
+LA-SG-5062,2026-11-28,29/11/2026,Oliver Jenkins,11/04/1998,,bn14mn,STATUTORY_ADULT,SELF_HARM,M. Davies,FALSE,Y,Historical flag - review due next month.
+LA-SG-5065,13/10/2026,2026-12-09,Rebecca Edwards,29/04/1956,656 909 2758,PO1  3CD,CHILD_PROTECTION,HOUSING_CRISIS,R. Bennett,FALSE,Y,Escalated following repeated emergency calls.
+LA-SG-5064,13/10/2026,11/12/2026,Rebecca Robinson,28-Apr-1956,NOT_RECORDED,PO5 3AB,CHILD_PROTECTION,EXPLOITATION,R. Bennett,Y,Y,Historical flag - review due next month.
+LA-SG-5071,21/08/2026,11/12/2026,Sarah Jones,1996-09-12,NOT_RECORDED,PO1 2AB,STATUTORY_ADULT,SELF_HARM,H. Patel,N,Y,Support worker visits twice weekly.
+LA-SG-5067,2026-11-21,12/12/2026,"WILLIAMS, Amelia",23-Oct-2001,,PO1  3CD,CHILD_PROTECTION,DOMESTIC_ABUSE,M. Davies,N,N,Support worker visits twice weekly.
+LA-SG-5012,03/09/2026,29/11/2026,Thomas Lewis,27/11/1952,NULL,SO15 2KL,VULNERABLE_ADULT,SELF_HARM,S. Okafor,N,yes,Multi-agency risk panel reviewed.
+LA-SG-5020,2026-09-20,2026-12-04,Freya White,19/03/2004,614-586-8503,PO4  0GH,CHILD_PROTECTION,DOMESTIC_ABUSE,M. Davies,N,N,Multi-agency risk panel reviewed.
+LA-SG-5017,2026-10-15,2026-12-01,"HILL, Katherine",11-Sep-2001,546-095-3960,BN2,VULNERABLE_ADULT,NEGLECT,S. Okafor,FALSE,Y,Support worker visits twice weekly.
+LA-SG-5003,29/08/2026,11/12/2026,Declan Murphy,1991-11-19,,SO14 1JQ,STATUTORY_ADULT,EXPLOITATION,J. Gallagher,Y,Y,Cuckooing / financial exploitation concern at flat; liaise with Police & CPN.
+LA-SG-5072,27/09/2026,12/12/2026,"WILSON, Leo",1953-08-31,NOT_RECORDED,ME4 4VW,Vulnerable Adult,DOMESTIC_ABUSE,R. Bennett,Y,Y,Multi-agency risk panel reviewed.
+LA-SG-5069,11/11/2026,2026-11-30,"KHAN, Daniel",28/08/1994,NULL, BN2 1PQ ,CHILD_PROTECTION,DOMESTIC_ABUSE,S. Okafor,FALSE,Y,Multi-agency risk panel reviewed.
+LA-SG-5051,25/09/2026,2026-12-06,Liam Jenkins,1963-01-06,NOT_RECORDED,po28ef,Vulnerable Adult,HOUSING_CRISIS,M. Davies,Y,N,Escalated following repeated emergency calls.
+LA-SG-5040,2026-08-13,06/12/2026,Sarah White,30-Apr-1995,7675254597,me11xy,CHILD_PROTECTION,SELF_HARM,M. Davies,N,Y,Escalated following repeated emergency calls.
+LA-SG-5058,2026-08-09,2026-12-05,"HILL, David",1971-11-29,458-957-8298, GU1 3ZA ,VULNERABLE_ADULT,HOUSING_CRISIS,J. Gallagher,FALSE,Y,Historical flag - review due next month.
+LA-SG-5006,2026-07-24,2026-12-05,Aisha Khan,03/06/1999,527 648 3507,BN1 4MN,STATUTORY_ADULT,SELF_HARM,R. Bennett,Y,Y,Recent discharge from acute psychiatric ward; 7-day follow-up active.
+LA-SG-5066,23/10/2026,2026-12-11,"BROWN, Muhammad",21/05/1958,,me11xy,CHILD_PROTECTION,DOMESTIC_ABUSE,H. Patel,true,Y,Escalated following repeated emergency calls.
+LA-SG-5015,2026-08-28,08/12/2026,Jessica Jackson,25/05/1972,NOT_RECORDED,CT1,VULNERABLE_ADULT,EXPLOITATION,R. Bennett,true,Y,Escalated following repeated emergency calls.
+LA-SG-5036,2026-07-07,12/12/2026,"TAYLOR, Chloe",1987-06-08,NULL,ME4 4VW,STATUTORY_ADULT,EXPLOITATION,H. Patel,true,N,Multi-agency risk panel reviewed.
+LA-SG-5026,2026-11-24,08/12/2026,"JOHNSON, Harry",1993-03-24,686 926 1792,PO2  8EF,VULNERABLE_ADULT,DOMESTIC_ABUSE,J. Gallagher,true,N,Support worker visits twice weekly.
+LA-SG-5056,2026-11-10,2026-12-03,Sarah Jones,2002-08-31,720-465-3750,SO15  2KL,CHILD_PROTECTION,NEGLECT,J. Gallagher,N,Y,Historical flag - review due next month.
+LA-SG-5049,2026-06-21,06/12/2026,"BENNETT, Sarah",08/06/1987,NOT_RECORDED,ME1  1XY,Vulnerable Adult,NEGLECT,S. Okafor,N,Y,Support worker visits twice weekly.
+LA-SG-5008,2026-10-01,29/11/2026,Freya Murphy,2002-02-11,NULL,PO4 0GH,VULNERABLE_ADULT,SELF_HARM,H. Patel,FALSE,Y,Support worker visits twice weekly.
+LA-SG-5023,06/08/2026,2026-12-09,Noah Davies,17-Apr-2001,4669784803,PO2  8EF,STATUTORY_ADULT,DOMESTIC_ABUSE,S. Okafor,N,Y,Support worker visits twice weekly.
+LA-SG-5050,2026-11-11,2026-12-11,"DAVIES, Emily",2005-11-05,,CT9 1TU,Vulnerable Adult,HOUSING_CRISIS,S. Okafor,true,Y,Multi-agency risk panel reviewed.
+LA-SG-5053,29/11/2026,2026-12-10,Mohammed White,11-Feb-2004,4076617711,BN2 1PQ,STATUTORY_ADULT,DOMESTIC_ABUSE,J. Gallagher,Y,Y,Escalated following repeated emergency calls.
+LA-SG-5042,08/08/2026,2026-12-05,Claire Wilson,09-May-1977,4670654055,PO1  3CD,Vulnerable Adult,SELF_HARM,J. Gallagher,true,yes,Support worker visits twice weekly.
+LA-SG-5063,30/06/2026,2026-12-08,Ava Robinson,17-Aug-1999,634 103 6973,BN2 1PQ,STATUTORY_ADULT,HOUSING_CRISIS,J. Gallagher,Y,Y,Historical flag - review due next month.
+LA-SG-5061,30/07/2026,05/12/2026,"ALI, Gemma",1989-11-25,490-659-4018,bn21pq,STATUTORY_ADULT,HOUSING_CRISIS,M. Davies,N,yes,Multi-agency risk panel reviewed.
+LA-SG-5011,2026-12-01,06/12/2026,Emily Brown,1998-11-13,527-315-8516,PO5  3AB,Vulnerable Adult,SELF_HARM,H. Patel,N,Y,Historical flag - review due next month.
+LA-SG-5079,01/11/2026,2026-12-11,"EVANS, Gemma",1980-10-18,NULL,CT9 1TU,VULNERABLE_ADULT,NEGLECT,M. Davies,FALSE,Y,Multi-agency risk panel reviewed.
+LA-SG-5073,21/06/2026,04/12/2026,"O'CONNOR, Thomas",1947-07-19,6396907844,PO1  3CD,CHILD_PROTECTION,HOUSING_CRISIS,S. Okafor,N,N,Support worker visits twice weekly.
+LA-SG-5025,17/08/2026,2026-12-09,"JOHNSON, Liam",04-Aug-1974,7807154519,SO15 2KL,CHILD_PROTECTION,NEGLECT,J. Gallagher,N,yes,Support worker visits twice weekly.
+LA-SG-5052,19/10/2026,2026-12-02,Mia Hall,07-Sep-1973,,BN2,CHILD_PROTECTION,SELF_HARM,J. Gallagher,N,Y,Escalated following repeated emergency calls.
+LA-SG-5030,2026-11-22,2026-12-01,Charlie Hughes,1964-12-02,460 685 3611,GU1  3ZA,STATUTORY_ADULT,NEGLECT,H. Patel,Y,N,Escalated following repeated emergency calls.
+LA-SG-5009,2026-10-26,2026-12-08,Sophie O'Connor,1989-05-07,735 454 9487,GU1,Vulnerable Adult,HOUSING_CRISIS,R. Bennett,true,Y,Escalated following repeated emergency calls.
+LA-SG-5081,20/07/2026,29/11/2026,Megan Taylor,01/02/1963,NULL,PO1,STATUTORY_ADULT,SELF_HARM,J. Gallagher,true,N,Escalated following repeated emergency calls.
+TOTAL_RECORDS=84,EXPORT_COMPLETE,2026-12-13

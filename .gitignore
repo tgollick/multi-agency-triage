@@ -1,0 +1,61 @@
+# ==========================================
+# Multi-Agency Triage — Root .gitignore
+# ==========================================
+
+# --- Generated Pipeline Data & Spark Artifacts ---
+# Keep data/raw/day1/ tracked as your reproducible seed drop (ignore raw archives)
+data/raw/*.zip
+data/bronze/
+data/silver/
+data/gold/
+spark-warehouse/
+metastore_db/
+derby.log
+*.crc
+_SUCCESS
+
+# --- Python / uv / Testing (pipelines/ & ontology-api/) ---
+# Keep uv.lock committed for reproducible installs
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+dist/
+build/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# --- Next.js / Node (workbench/ — Week 3) ---
+node_modules/
+.next/
+out/
+.turbo/
+*.tsbuildinfo
+next-env.d.ts
+npm-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# --- Environment, Secrets & Local DB ---
+.env
+.env.local
+.env.*.local
+!.env.example
+pgdata/
+
+# --- Editors & OS ---
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+.vscode/
+.idea/
+
+

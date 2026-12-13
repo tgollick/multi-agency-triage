@@ -1,0 +1,30 @@
+MULTI-AGENCY TRIAGE DATA EXCHANGE — VENDOR EXPORT SPECIFICATION (v1.2)
+Prepared by: Joint IT Integration Working Group (Last updated: March 2025)
+
+1. Police CAD Extract (police_cad_YYYYMMDD.csv)
+   - Format: Standard RFC-4180 UTF-8 CSV, comma-delimited.
+   - Primary Key: `cad_ref` (guaranteed unique per daily file).
+   - Timestamps: ISO-8601 UTC (`YYYY-MM-DDTHH:MM:SSZ`).
+   - Dates of Birth: ISO-8601 (`YYYY-MM-DD`).
+   - Priority Enum: `IMMEDIATE`, `PRIORITY`, `STANDARD`.
+   - Security: Rows with `intel_marker != 'NONE'` carry sensitive police intelligence.
+
+2. NHS 111 Mental Health Triage Extract (nhs_111_triage_YYYYMMDD.jsonl)
+   - Format: Valid newline-delimited JSON (one encounter object per line).
+   - Primary Key: `encounter_id` (unique).
+   - `patient.nhs_number`: Validated 10-digit UK NHS Number (no spaces or hyphens).
+   - `clinical_assessment.acuity_band`: `RED`, `AMBER`, `GREEN`.
+   - Security: All clinical assessment fields are subject to `NHS_CLINICAL` marking.
+     Only `care_plan.has_active_care_plan`, `crisis_team_phone`, and
+     `preferred_response_guidance` are approved for cross-agency operational sharing.
+
+3. Local Authority Safeguarding Alerts (la_safeguarding_YYYYMMDD.csv)
+   - Format: Standard UTF-8 CSV.
+   - Primary Key: `case_id` (unique).
+   - `full_name`: `First Last` format.
+   - `restricted_flag` / `active_flag`: `Y` or `N`.
+   - Security: Rows with `restricted_flag = 'Y'` require `SAFEGUARDING_RESTRICTED`.
+
+NOTE FROM DATA STEWARDS:
+All feeds are pre-validated by source teams prior to SFTP drop. Downstream
+consumers can safely assume clean schema compliance and unique keys.
