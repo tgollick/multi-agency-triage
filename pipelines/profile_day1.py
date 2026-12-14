@@ -182,3 +182,35 @@ nhs_dup_keys = (
     .orderBy("encounter_id", "triage_timestamp")
     .show(20, truncate=False)
 )
+
+
+name_arr = input(
+    "Please provide us with a name to search (Firstname Lastname e.g. 'Tom Gollick')"
+).split(" ")
+first_name = name_arr[0].lower().strip()
+last_name = name_arr[1].lower().strip()
+
+# NHS its patient.given_name, patient.family_name
+nhs_matches = nhs_df.filter(
+    (F.lower(F.trim(F.col("patient.given_name"))) == first_name)
+    & (F.lower(F.trim(F.col("patient.family_name"))) == last_name)
+)
+
+print(f"Number of matching rows in NHS DF: {nhs_matches.count()}\n")
+nhs_matches.show(truncate=False, vertical=True)
+
+# LA SG is LASTNAME, Firstname or Firstname Lastname (under full_name)
+la_name = F.lower(F.trim(F.regexp_replace(F.col("full_name"), r",", " ")))
+la_matches = la_df.filter(la_name.contains(first_name) & la_name.contains(last_name))
+
+print(f"Number of matching rows in LA Safeguarding DF: {la_matches.count()}\n")
+la_matches.show(truncate=False, vertical=True)
+
+# Police CAD is subject_name Firstname Lastname (NICE AND EASY :D)
+cad_name = F.lower(F.trim(F.regexp_replace(F.col("subject_name"), r"\s+", " ")))
+cad_matches = cad_df.filter(
+    cad_name.contains(first_name) & cad_name.contains(last_name)
+)
+
+print(f"Number of matching rows for CAD DF: {cad_matches.count()}\n")
+cad_matches.show(truncate=False, vertical=True)
