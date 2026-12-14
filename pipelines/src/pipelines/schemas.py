@@ -1,7 +1,6 @@
 from pyspark.sql.types import (
     ArrayType,
     BooleanType,
-    IntegerType,
     StringType,
     StructField,
     StructType,
