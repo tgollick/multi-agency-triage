@@ -32,9 +32,11 @@ The plan for today is to dig a little deeper and manually look for matches acros
 
 ### FDSE Brief
 
-- *Add 3–4 bullets here on Bronze quarantine vs. hard-failing a batch.*
+- The goal is to ensure that when ingesting the different data sources we spot structural issues in each row
+and quarantine these rows rather than silently removing/losing the data
+- Providing an audit trail on ingestion to see the outcomes of the bronze stage of the pipeline
 
 ### End-of-Day Check
 
-- [ ] Manual cross-agency match & false-merge check completed
-- [ ] Explicit Bronze `StructType` schemas and `_quarantine` pipeline built
+- [x] Manual cross-agency match & false-merge check completed
+- [x] Explicit Bronze `StructType` schemas and `_quarantine` pipeline built

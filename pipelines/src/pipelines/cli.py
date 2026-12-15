@@ -42,7 +42,7 @@ def main() -> None:
         for a in audits:
             print(
                 f"{a.source_system:<18} {a.raw_count:>6} {a.valid_count:>7} "
-                f"{a.quarantined_count:>12} {a.corrupt_radio:>9.1%} {str(a.balanced):>10}"
+                f"{a.quarantined_count:>12} {a.corrupt_radio:>9.1%} {a.balanced!s:>10}"
             )
         print("-" * 72)
 
