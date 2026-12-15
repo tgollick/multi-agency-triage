@@ -14,6 +14,7 @@ def build_spark_session(
         .appName(app_name)
         .config("spark.sql.session.timeZone", "UTC")
         .config("spark.sql.shuffle.partitions", str(shuffle_partitions))
+        .config("spark.sql.csv.parser.columnPruning.enabled", "false")
         .config("spark.ui.enabled", "false")
         .getOrCreate()
     )

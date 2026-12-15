@@ -29,7 +29,7 @@ Police CAD Dataframe Schema (CSV, all values as strings for Bronze to ensure we 
 POLICE_CAD_SCHEMA = StructType(
     [
         StructField("cad_ref", StringType(), True),
-        StructField("call_recieved_at", StringType(), True),
+        StructField("call_received_at", StringType(), True),
         StructField("updated_at", StringType(), True),
         StructField("caller_type", StringType(), True),
         StructField("subject_name", StringType(), True),

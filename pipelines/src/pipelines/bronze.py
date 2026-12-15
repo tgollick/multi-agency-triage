@@ -35,7 +35,7 @@ def _cad_quarantine_reason() -> Column:
         F.when(F.col(CORRUPT_RECORD_COL).isNotNull(), F.lit("PARSER_CORRUPT"))
         .when(
             F.col("cad_ref").isNull()
-            | F.col("call_recieved_at").isNull()
+            | F.col("call_received_at").isNull()
             | F.col("cad_status").isNull(),
             F.lit("STRUCTURAL_TRUNCATED"),
         )
@@ -145,7 +145,7 @@ def ingest_single_feed(
 ) -> tuple[FeedAudit, DataFrame]:
     raw_df = _read_raw_feed(
         spark=spark, path=input_path, base_schema=base_schema, fmt=fmt
-    )
+    ).cache()
 
     try:
         raw_count = raw_df.count()
@@ -225,7 +225,7 @@ def run_bronze_ingestion(
             "nhs_111",
             raw_dir / f"nhs_111_triage_{batch_id}.jsonl",
             NHS_111_SCHEMA,
-            "jsonl",
+            "json",
             _nhs_quarantine_reason(),
         ),
         (
