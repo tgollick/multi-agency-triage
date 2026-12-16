@@ -2,6 +2,7 @@ from dataclasses import dataclass
 
 from pyspark.sql import Column, DataFrame
 from pyspark.sql import functions as F
+from pyspark.sql.types import StringType
 from pyspark.sql.window import Window
 
 from pipelines.cleaning import (
@@ -9,6 +10,7 @@ from pipelines.cleaning import (
     normalise_enums,
     normalise_phone,
     normalise_postcode,
+    parse_bool,
     parse_date,
     parse_name_parts,
     parse_timestamp_utc,
@@ -359,3 +361,173 @@ def transform_cad_police(df: DataFrame) -> DataFrame:
             F.col("_ingested_at").desc_nulls_last(),
         ],
     )
+
+
+"""
+|-- encounter_id: string (nullable = true)
+|-- triage_timestamp: string (nullable = true)
+|-- ingested_at: string (nullable = true)
+|-- source_system: string (nullable = true)
+|-- patient: struct (nullable = true)
+|    |-- nhs_number: string (nullable = true)
+|    |-- given_name: string (nullable = true)
+|    |-- middle_name: string (nullable = true)
+|    |-- family_name: string (nullable = true)
+|    |-- dob: string (nullable = true)
+|    |-- postcode: string (nullable = true)
+|    |-- phone: string (nullable = true)
+|-- clinical_assessment: struct (nullable = true)
+|    |-- acuity_band: string (nullable = true)
+|    |-- chief_complaint: string (nullable = true)
+|    |-- diagnosis_summary: string (nullable = true)
+|    |-- current_medications: array (nullable = true)
+|    |    |-- element: string (containsNull = true)
+|    |-- care_plan: struct (nullable = true)
+|    |    |-- has_active_care_plan: boolean (nullable = true)
+|    |    |-- crisis_team_phone: string (nullable = true)
+|    |    |-- preferred_response_guidance: string (nullable = true)
+|-- disposition: string (nullable = true)
+|-- markings: array (nullable = true)
+|    |-- element: string (containsNull = true)
+|-- _source_file: string (nullable = true)
+|-- _batch_id: string (nullable = true)
+|-- _source_system: string (nullable = true)
+|-- _ingested_at: timestamp (nullable = true)
+"""
+
+
+def transform_nhs_111(df: DataFrame) -> DataFrame:
+    clean_triage_timestamp = parse_timestamp_utc(F.col("triage_timestamp"))
+    clean_ingested_at = parse_timestamp_utc(F.col("ingested_at"))
+    clean_nhs_number = valid_nhs_digits(F.col("patient.nhs_number"))
+    clean_given_name = blank_to_null(F.col("patient.given_name"))
+    clean_middle_name = blank_to_null(F.col("patient.middle_name"))
+    clean_family_name = blank_to_null(F.col("patient.family_name"))
+    full_name_norm = blank_to_null(
+        F.upper(
+            F.concat_ws(
+                " ",
+                clean_given_name,
+                clean_middle_name,
+                clean_family_name,
+            )
+        )
+    )
+    clean_dob = parse_date(F.col("patient.dob"))
+    clean_postcode = normalise_postcode(F.col("patient.postcode"))
+    clean_phone = normalise_phone(F.col("patient.phone"))
+    clean_acuity_band = normalise_enums(
+        F.col("clinical_assessment.acuity_band"), NHS_ACUITY_MAP
+    )
+    clean_crisis_team_phone = normalise_phone(
+        F.col("clinical_assessment.care_plan.crisis_team_phone")
+    )
+    clean_disposition = normalise_enums(F.col("disposition"), NHS_DISPOSITION_MAP)
+
+    dq_flags = F.array_compact(
+        F.array(
+            _dq_flag(
+                F.col("triage_timestamp"),
+                clean_triage_timestamp,
+                "UNPARSEABLE_TRIAGE_TS",
+            ),
+            _dq_flag(
+                F.col("ingested_at"),
+                clean_ingested_at,
+                "UNPARSEABLE_INGESTED_AT_TS",
+            ),
+            _dq_flag(
+                F.col("patient.nhs_number"),
+                clean_nhs_number,
+                "INVALID_NHS_NUMBER",
+            ),
+            _dq_flag(F.col("patient.dob"), clean_dob, "UNPARSEABLE_DOB"),
+            _dq_flag(F.col("patient.postcode"), clean_postcode, "INVALID_POSTCODE"),
+            _dq_flag(F.col("patient.phone"), clean_phone, "INVALID_PHONE_NUMBER"),
+            _dq_flag(
+                F.col("clinical_assessment.acuity_band"),
+                clean_acuity_band,
+                "INVALID_ACUITY_BAND",
+            ),
+            _dq_flag(
+                F.col("clinical_assessment.care_plan.crisis_team_phone"),
+                clean_crisis_team_phone,
+                "INVALID_CRISIS_TEAM_PHONE",
+            ),
+            _dq_flag(F.col("disposition"), clean_disposition, "INVALID_DISPOSITION"),
+        )
+    )
+
+    clean_df = df.select(
+        blank_to_null(F.col("encounter_id")).alias("encounter_id"),
+        clean_triage_timestamp.alias("triage_timestamp"),
+        clean_ingested_at.alias("ingested_at"),
+        F.upper(blank_to_null(F.col("source_system"))).alias("source_system"),
+        clean_nhs_number.alias("nhs_number"),
+        clean_given_name.alias("given_name"),
+        clean_middle_name.alias("middle_name"),
+        clean_family_name.alias("family_name"),
+        full_name_norm.alias("full_name_norm"),
+        clean_dob.alias("date_of_birth"),
+        clean_postcode.alias("postcode"),
+        clean_phone.alias("phone"),
+        clean_acuity_band.alias("acuity_band"),
+        blank_to_null(F.col("clinical_assessment.chief_complaint")).alias(
+            "chief_complaint"
+        ),
+        blank_to_null(F.col("clinical_assessment.diagnosis_summary")).alias(
+            "diagnosis_summary"
+        ),
+        F.array_compact(F.col("clinical_assessment.current_medications")).alias(
+            "current_medications"
+        ),
+        F.col("clinical_assessment.care_plan.has_active_care_plan").alias(
+            "has_active_care_plan"
+        ),
+        clean_crisis_team_phone.alias("crisis_team_phone"),
+        blank_to_null(
+            F.col("clinical_assessment.care_plan.preferred_response_guidance")
+        ).alias("preferred_response_guidance"),
+        clean_disposition.alias("disposition"),
+        F.array_compact(F.col("markings")).alias("markings"),
+        dq_flags.alias("dq_flags"),
+        F.col("_source_file"),
+        F.col("_batch_id"),
+        F.col("_source_system"),
+        F.col("_ingested_at"),
+    )
+
+    return deduplicate_latest(
+        clean_df,
+        "encounter_id",
+        [
+            F.col("ingested_at").desc_nulls_last(),
+            F.col("triage_timestamp").desc_nulls_last(),
+            F.col("_ingested_at").desc_nulls_last(),
+        ],
+    )
+
+
+"""
+|-- case_id: string (nullable = true)
+|-- alert_created_date: string (nullable = true)
+|-- last_reviewed_date: string (nullable = true)
+|-- full_name: string (nullable = true)
+|-- dob: string (nullable = true)
+|-- nhs_no: string (nullable = true)
+|-- home_postcode: string (nullable = true)
+|-- alert_level: string (nullable = true)
+|-- risk_category: string (nullable = true)
+|-- lead_social_worker: string (nullable = true)
+|-- restricted_flag: string (nullable = true)
+|-- active_flag: string (nullable = true)
+|-- case_notes: string (nullable = true)
+|-- _source_file: string (nullable = true)
+|-- _batch_id: string (nullable = true)
+|-- _source_system: string (nullable = true)
+|-- _ingested_at: timestamp (nullable = true)
+"""
+
+
+def transform_la_safeguarding(df: DataFrame) -> DataFrame:
+    return df
