@@ -530,4 +530,77 @@ def transform_nhs_111(df: DataFrame) -> DataFrame:
 
 
 def transform_la_safeguarding(df: DataFrame) -> DataFrame:
-    return df
+    clean_case_id = blank_to_null(F.col("case_id"))
+    clean_alert_created_date = parse_date(F.col("alert_created_date"))
+    clean_last_reviewed_date = parse_date(F.col("last_reviewed_date"))
+    clean_dob = parse_date(F.col("dob"))
+    clean_nhs_number = valid_nhs_digits(F.col("nhs_no"))
+    clean_postcode = normalise_postcode(F.col("home_postcode"))
+    clean_alert_level = normalise_enums(F.col("alert_level"), LA_ALERT_LEVEL_MAP)
+    clean_risk_category = normalise_enums(F.col("risk_category"), LA_RISK_CATEGORY_MAP)
+    clean_lead_social_worker = blank_to_null(F.col("lead_social_worker"))
+    clean_restricted_flag = parse_bool(F.col("restricted_flag"))
+    clean_active_flag = parse_bool(F.col("active_flag"))
+    clean_case_notes = blank_to_null(F.col("case_notes"))
+
+    dq_flags = F.array_compact(
+        F.array(
+            _dq_flag(
+                F.col("alert_created_date"),
+                clean_alert_created_date,
+                "UNPARSEABLE_ALERT_CREATED_DATE",
+            ),
+            _dq_flag(
+                F.col("last_reviewed_date"),
+                clean_last_reviewed_date,
+                "UNPARSEABLE_LAST_REVIEWED_DATE",
+            ),
+            _dq_flag(F.col("dob"), clean_dob, "UNPARSEABLE_DOB"),
+            _dq_flag(F.col("nhs_no"), clean_nhs_number, "INVALID_NHS_NUMBER"),
+            _dq_flag(F.col("home_postcode"), clean_postcode, "INVALID_POSTCODE"),
+            _dq_flag(F.col("alert_level"), clean_alert_level, "INVALID_ALERT_LEVEL"),
+            _dq_flag(
+                F.col("risk_category"), clean_risk_category, "INVALID_RISK_CATEGORY"
+            ),
+            _dq_flag(
+                F.col("restricted_flag"),
+                clean_restricted_flag,
+                "INVALID_RESTRICTED_FLAG",
+            ),
+            _dq_flag(F.col("active_flag"), clean_active_flag, "INVALID_ACTIVE_FLAG"),
+        )
+    )
+
+    clean_df = df.withColumn("_name", parse_name_parts(F.col("full_name"))).select(
+        clean_case_id.alias("case_id"),
+        clean_alert_created_date.alias("alert_created_date"),
+        clean_last_reviewed_date.alias("last_reviewed_date"),
+        blank_to_null(F.col("full_name")).alias("full_name"),
+        F.col("_name.given_name").alias("given_name"),
+        F.col("_name.family_name").alias("family_name"),
+        F.col("_name.full_name_norm").alias("full_name_norm"),
+        clean_dob.alias("dob"),
+        clean_nhs_number.alias("nhs_number"),
+        clean_postcode.alias("postcode"),
+        clean_alert_level.alias("alert_level"),
+        clean_risk_category.alias("risk_category"),
+        clean_lead_social_worker.alias("lead_social_worker"),
+        clean_restricted_flag.alias("restricted_flag"),
+        clean_active_flag.alias("active_flag"),
+        clean_case_notes.alias("case_notes"),
+        dq_flags.alias("dq_flags"),
+        F.col("_source_file"),
+        F.col("_batch_id"),
+        F.col("_source_system"),
+        F.col("_ingested_at"),
+    )
+
+    return deduplicate_latest(
+        clean_df,
+        "case_id",
+        [
+            F.col("last_reviewed_date").desc_nulls_last(),
+            F.col("alert_created_date").desc_nulls_last(),
+            F.col("_ingested_at").desc_nulls_last(),
+        ],
+    )
