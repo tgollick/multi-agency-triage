@@ -1,6 +1,9 @@
+from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime, timezone
+from pathlib import Path
 
-from pyspark.sql import Column, DataFrame
+from pyspark.sql import Column, DataFrame, SparkSession
 from pyspark.sql import functions as F
 from pyspark.sql.types import StringType
 from pyspark.sql.window import Window
@@ -604,3 +607,75 @@ def transform_la_safeguarding(df: DataFrame) -> DataFrame:
             F.col("_ingested_at").desc_nulls_last(),
         ],
     )
+
+
+SILVER_DISPATCH_TABLE: dict[str, Callable[[DataFrame], DataFrame]] = {
+    "police_cad": transform_cad_police,
+    "nhs_111": transform_nhs_111,
+    "la_safeguarding": transform_la_safeguarding,
+}
+
+
+def _process_silver_feed(
+    spark: SparkSession,
+    bronze_dir: Path,
+    silver_dir: Path,
+    source_system: str,
+    batch_id: str,
+    processed_at: datetime,
+) -> SilverAudit:
+    if source_system not in SILVER_DISPATCH_TABLE:
+        raise ValueError(
+            f"Source system is not found in dispatch table: {source_system}"
+        )
+
+    bronze_path = bronze_dir / source_system
+    if not bronze_path.exists():
+        raise FileNotFoundError(f"Expected bronze file path: {bronze_path}")
+
+    bronze_df = spark.read.parquet(str(bronze_path))
+    bronze_count = bronze_df.count()
+
+    silver_df = SILVER_DISPATCH_TABLE[source_system](bronze_df)
+    silver_df = silver_df.withColumns(
+        {
+            "_silver_batch_id": F.lit(batch_id),
+            "_silver_processed_at": F.lit(processed_at),
+        }
+    )
+
+    silver_df.cache()
+    try:
+        silver_count = silver_df.count()
+        flagged_dq_rows = silver_df.filter(F.size(F.col("dq_flags")) > 0).count()
+        silver_df.write.mode("overwrite").parquet(str(silver_dir / source_system))
+    finally:
+        silver_df.unpersist()
+
+    return SilverAudit(
+        source_system=source_system,
+        bronze_count=bronze_count,
+        silver_count=silver_count,
+        duplicated_collapsed=bronze_count - silver_count,
+        flagged_dq_rows=flagged_dq_rows,
+    )
+
+
+def run_silver_layer(
+    spark: SparkSession, bronze_dir: Path, silver_dir: Path, batch_id: str
+) -> list[SilverAudit]:
+    if not bronze_dir.exists():
+        raise FileNotFoundError(f"Expect bronze directory: {bronze_dir}")
+
+    processed_at = datetime.now(UTC)
+    silver_dir.mkdir(parents=True, exist_ok=True)
+
+    audits = []
+    for source_system in ("police_cad", "nhs_111", "la_safeguarding"):
+        audits.append(
+            _process_silver_feed(
+                spark, bronze_dir, silver_dir, source_system, batch_id, processed_at
+            )
+        )
+
+    return audits
