@@ -1,13 +1,21 @@
-.PHONY: up bronze test-pipelines inspect-quarantine
+.PHONY: up bronze silver test-pipelines inspect-quarantine
+
+BATCH_ID ?= 20261213
 
 up:
 	docker compose up -d
 
 bronze:
 	uv run --directory pipelines python -m pipelines.cli bronze \
-		--batch-id 20261213 \
+		--batch-id $(BATCH_ID) \
 		--raw-dir ../data/raw/day1 \
 		--bronze-dir ../data/bronze
+
+silver:
+	uv run --directory pipelines python -m pipelines.cli silver \
+		--batch-id $(BATCH_ID) \
+		--bronze-dir ../data/bronze \
+		--silver-dir ../data/silver
 
 inspect-quarantine:
 	uv run --directory pipelines python -c "from pipelines.spark import build_spark_session; s = build_spark_session('inspect'); s.read.parquet('../data/bronze/_quarantine').select('_source_system', '_quarantine_reason', 'raw_payload').show(50, truncate=False); s.stop()"
