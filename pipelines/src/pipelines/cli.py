@@ -3,6 +3,11 @@ from pathlib import Path
 
 from pipelines.bronze import run_bronze_ingestion
 from pipelines.entity_resolution import run_entity_resolution
+from pipelines.gold import (
+    ROLE_MARKINGS,
+    project_for_role,
+    run_gold_layer,
+)
 from pipelines.silver import run_silver_layer
 from pipelines.spark import spark_session
 
@@ -33,17 +38,41 @@ def build_parser() -> argparse.ArgumentParser:
     )
     silver_p.add_argument("--silver-dir", type=Path, required=True)
 
-    gold_p = sub.add_parser("resolve", help="Run gold entity resolution")
+    resolver_p = sub.add_parser("resolve", help="Run gold entity resolution")
+    resolver_p.add_argument(
+        "--batch-id", required=True, help="Batch date token, e.g. 20261213"
+    )
+    resolver_p.add_argument("--silver-dir", required=True, type=Path)
+    resolver_p.add_argument("--gold-dir", required=True, type=Path)
+    resolver_p.add_argument(
+        "--min-confidence",
+        type=float,
+        default=0.80,
+        help="Minimum confidence threshold for auto-merge (default: 0.80)",
+    )
+
+    gold_p = sub.add_parser("gold", help="Run gold triage and audit")
     gold_p.add_argument(
         "--batch-id", required=True, help="Batch date token, e.g. 20261213"
     )
     gold_p.add_argument("--silver-dir", required=True, type=Path)
     gold_p.add_argument("--gold-dir", required=True, type=Path)
-    gold_p.add_argument(
-        "--min-confidence",
-        type=float,
-        default=0.80,
-        help="Minimum confidence threshold for auto-merge (default: 0.80)",
+
+    view_p = sub.add_parser(
+        "view-triage", help="View the triage queue with role-based CBAC redaction"
+    )
+    view_p.add_argument("--gold-dir", required=True, type=Path)
+    view_p.add_argument(
+        "--role",
+        required=True,
+        choices=sorted(ROLE_MARKINGS),
+        help="Viewer role for CBAC marking projection",
+    )
+    view_p.add_argument(
+        "--limit",
+        type=int,
+        default=10,
+        help="Number of top triage rows to display (default: 10)",
     )
 
     return parser
@@ -137,6 +166,58 @@ def main() -> None:
         print(f"{'  - Auto-merged edges':<36} {audit.auto_merged_edges:>18,}")
         print(f"{'  - Review queue edges':<36} {audit.review_queue_edges:>18,}")
         print("-" * 56)
+
+    elif args.command == "gold":
+        with spark_session(app_name=f"gold-{args.batch_id}") as spark:
+            audit = run_gold_layer(
+                spark,
+                silver_dir=args.silver_dir,
+                gold_dir=args.gold_dir,
+                batch_id=args.batch_id,
+            )
+
+        divider = "-" * 56
+        print(f"\nGold Layer Summary (batch_id={args.batch_id})")
+        print(divider)
+        print(f"{'Golden person profiles':<46}{audit.profiles_count:>10}")
+        print(f"{'Triage queue records':<46}{audit.triage_count:>10}")
+        print(f"{'- CRITICAL':<46}{audit.critical_count:>10}")
+        print(f"{'- HIGH':<46}{audit.high_count:>10}")
+        print(f"{'- MEDIUM':<46}{audit.medium_count:>10}")
+        print(f"{'- LOW':<46}{audit.low_count:>10}")
+        print(divider)
+        print(f"{'People pending Tier 4 review':<46}{audit.pending_review_people:>10}")
+        print(f"{'Records with CBAC markings':<46}{audit.restricted_records_count:>10}")
+        print(divider)
+
+    elif args.command == "view-triage":
+        triage_path = args.gold_dir / "triage_queue"
+        if not triage_path.exists():
+            raise FileNotFoundError(
+                f"Triage queue not found at {triage_path}. Run `make gold` first."
+            )
+
+        with spark_session(app_name=f"view-triage-{args.role.lower()}") as spark:
+            triage_df = spark.read.parquet(str(triage_path))
+            projected_df = project_for_role(triage_df, args.role)
+
+            print(f"\nTriage Queue View (role={args.role}, top {args.limit})")
+            (
+                projected_df.orderBy(
+                    "risk_score", "last_seen_at", ascending=[False, False]
+                )
+                .select(
+                    "person_id",
+                    "full_name_norm",
+                    "risk_tier",
+                    "risk_score",
+                    "latest_cad_notes",
+                    "latest_diagnosis_summary",
+                    "latest_la_case_notes",
+                    "required_markings",
+                )
+                .show(args.limit, truncate=28)
+            )
 
 
 if __name__ == "__main__":

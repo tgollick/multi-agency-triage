@@ -1,11 +1,11 @@
+from dataclasses import dataclass
 from datetime import UTC, datetime
-from enum import unique
+from pathlib import Path
 
 from pyspark.sql import DataFrame, SparkSession, Window
 from pyspark.sql import functions as F
+
 from pipelines.cleaning import blank_to_null
-from dataclasses import dataclass
-from pathlib import Path
 
 
 @dataclass(frozen=True)
@@ -358,8 +358,8 @@ def run_entity_resolution(
         ).count()
 
         # Writing the results back to gold folder
-        edges_df.write.format("overwrite").parquet(str(gold_dir / "entity_match_edges"))
-        link_map_df.write.format("overwrite").parquet(str(gold_dir / "person_link_map"))
+        edges_df.write.mode("overwrite").parquet(str(gold_dir / "entity_match_edges"))
+        link_map_df.write.mode("overwrite").parquet(str(gold_dir / "person_link_map"))
 
         return EntityResolutionAudit(
             total_mentions=total_mentions,

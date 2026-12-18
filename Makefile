@@ -1,6 +1,9 @@
-.PHONY: up bronze silver resolve test-pipelines inspect-quarantine
+.PHONY: up bronze silver gold pipeline view-triage resolve test-pipelines inspect-quarantine
 
 BATCH_ID ?= 20261213
+ROLE ?= MASH_COORDINATOR
+
+pipeline: bronze silver resolve gold
 
 up:
 	docker compose up -d
@@ -22,6 +25,17 @@ resolve:
 		--batch-id $(BATCH_ID) \
 		--silver-dir ../data/silver \
 		--gold-dir ../data/gold
+
+gold:
+	uv run --directory pipelines python -m pipelines.cli gold \
+		--batch-id $(BATCH_ID) \
+		--silver-dir ../data/silver \
+		--gold-dir ../data/gold
+
+view-triage:
+	uv run --directory pipelines python -m pipelines.cli view-triage \
+		--gold-dir ../data/gold \
+		--role $(ROLE)
 
 inspect-quarantine:
 	uv run --directory pipelines python -c "from pipelines.spark import build_spark_session; s = build_spark_session('inspect'); s.read.parquet('../data/bronze/_quarantine').select('_source_system', '_quarantine_reason', 'raw_payload').show(50, truncate=False); s.stop()"

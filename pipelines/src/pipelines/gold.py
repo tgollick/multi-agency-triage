@@ -1,7 +1,38 @@
-from pyspark.resource import profile
-from pyspark.sql import DataFrame, Column, functions as F
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+
+from pyspark.sql import Column, DataFrame, SparkSession
+from pyspark.sql import functions as F
 
 _EPOCH_FALLBACK_STR = "1900-01-01"
+
+FIELD_MARKINGS: dict[str, str] = {
+    "latest_cad_notes": "POLICE_INTEL",
+    "latest_diagnosis_summary": "NHS_CLINICAL",
+    "current_medications": "NHS_CLINICAL",
+    "lead_social_worker": "LA_RESTRICTED",
+    "latest_la_case_notes": "LA_RESTRICTED",
+}
+
+ROLE_MARKINGS: dict[str, set[str]] = {
+    "POLICE_DISPATCHER": {"POLICE_INTEL"},
+    "NHS_CLINICIAN": {"NHS_CLINICAL"},
+    "LA_SOCIAL_WORKER": {"LA_RESTRICTED"},
+    "MASH_COORDINATOR": {"POLICE_INTEL", "NHS_CLINICAL", "LA_RESTRICTED"},
+}
+
+
+@dataclass(frozen=True)
+class GoldAudit:
+    profiles_count: int
+    triage_count: int
+    critical_count: int
+    high_count: int
+    medium_count: int
+    low_count: int
+    pending_review_people: int
+    restricted_records_count: int
 
 
 def _survive(col_name: str, *order_cols: str) -> Column:
@@ -303,6 +334,17 @@ def build_triage_queue(
         (F.col("mention_count") >= 5, 10, "HIGH_REPEAT_CONTACT"),
     ]
 
+    extra_markings = F.array_compact(
+        F.array(
+            F.when(
+                F.col("has_officer_safety_warning")
+                | F.col("latest_cad_notes").isNotNull(),
+                F.lit("POLICE_INTEL"),
+            ),
+            F.when(F.col("is_la_restricted"), F.lit("LA_RESTRICTED")),
+        )
+    )
+
     return (
         profile_summaries.withColumns(
             {
@@ -316,6 +358,11 @@ def build_triage_queue(
                 "risk_factors": F.array_compact(
                     F.array([F.when(cond, F.lit(label)) for cond, _, label in rules])
                 ),
+                "required_markings": F.array_sort(
+                    F.array_distinct(
+                        F.array_union(F.col("nhs_markings"), extra_markings)
+                    )
+                ),
             }
         )
         .withColumn(
@@ -327,3 +374,113 @@ def build_triage_queue(
         )
         .orderBy(F.desc("risk_score"), F.desc("last_seen_at"))
     )
+
+
+def project_for_role(triage_df: DataFrame, role: str) -> DataFrame:
+    if role not in ROLE_MARKINGS:
+        raise ValueError(f"Role not found in valid role markings: {role}")
+
+    allowed_markings = ROLE_MARKINGS[role]
+    updated_columns = {}
+
+    for col_name, marking in FIELD_MARKINGS.items():
+        if marking not in allowed_markings:
+            updated_columns[col_name] = F.when(
+                F.col(col_name).isNotNull(), F.lit(f"[REDACTED: {marking}]")
+            )
+
+    if not updated_columns:
+        return triage_df
+
+    return triage_df.withColumns(updated_columns)
+
+
+def run_gold_layer(
+    spark: SparkSession, *, silver_dir: Path, gold_dir: Path, batch_id: str
+) -> GoldAudit:
+    for path in (
+        silver_dir / "police_cad",
+        silver_dir / "nhs_111",
+        silver_dir / "la_safeguarding",
+        gold_dir / "person_link_map",
+        gold_dir / "entity_match_edges",
+    ):
+        if not path.exists():
+            raise FileNotFoundError(f"Required input missing: {path}")
+        processed_at = F.lit(datetime.now(UTC)).cast("timestamp")
+
+    cad_df = spark.read.parquet(str(silver_dir / "police_cad"))
+    nhs_df = spark.read.parquet(str(silver_dir / "nhs_111"))
+    la_df = spark.read.parquet(str(silver_dir / "la_safeguarding"))
+
+    triage_df = profile_df = person_link_map = entity_match_edges = None
+    try:
+        person_link_map = spark.read.parquet(str(gold_dir / "person_link_map")).cache()
+        entity_match_edges = spark.read.parquet(
+            str(gold_dir / "entity_match_edges")
+        ).cache()
+
+        profile_df = (
+            build_person_profiles(
+                link_map_df=person_link_map,
+                edges_df=entity_match_edges,
+                cad_df=cad_df,
+                nhs_df=nhs_df,
+                la_df=la_df,
+            )
+            .withColumns(
+                {
+                    "_gold_processed_at": processed_at,
+                    "_gold_batch_id": F.lit(batch_id),
+                }
+            )
+            .cache()
+        )
+
+        triage_df = (
+            build_triage_queue(
+                profiles_df=profile_df,
+                link_map_df=person_link_map,
+                cad_df=cad_df,
+                nhs_df=nhs_df,
+                la_df=la_df,
+            )
+            .withColumns(
+                {
+                    "_gold_processed_at": processed_at,
+                    "_gold_batch_id": F.lit(batch_id),
+                }
+            )
+            .cache()
+        )
+
+        profile_count = profile_df.count()
+        triage_count = triage_df.count()
+        assert profile_count == triage_count
+        critical_count = triage_df.filter(F.col("risk_tier") == "CRITICAL").count()
+        high_count = triage_df.filter(F.col("risk_tier") == "HIGH").count()
+        medium_count = triage_df.filter(F.col("risk_tier") == "MEDIUM").count()
+        low_count = triage_df.filter(F.col("risk_tier") == "LOW").count()
+        pending_review_people = profile_df.filter(F.col("has_pending_review")).count()
+        restricted_records_count = triage_df.filter(
+            F.size("required_markings") > 0
+        ).count()
+
+        profile_df.write.mode("overwrite").parquet(str(gold_dir / "person_profiles"))
+        triage_df.write.mode("overwrite").parquet(str(gold_dir / "triage_queue"))
+
+        return GoldAudit(
+            profiles_count=profile_count,
+            triage_count=triage_count,
+            critical_count=critical_count,
+            high_count=high_count,
+            medium_count=medium_count,
+            low_count=low_count,
+            pending_review_people=pending_review_people,
+            restricted_records_count=restricted_records_count,
+        )
+
+    finally:
+        for df in person_link_map, entity_match_edges, profile_df, triage_df:
+            if df is not None:
+                df.unpersist()
