@@ -1,4 +1,4 @@
-.PHONY: up bronze silver test-pipelines inspect-quarantine
+.PHONY: up bronze silver resolve test-pipelines inspect-quarantine
 
 BATCH_ID ?= 20261213
 
@@ -16,6 +16,12 @@ silver:
 		--batch-id $(BATCH_ID) \
 		--bronze-dir ../data/bronze \
 		--silver-dir ../data/silver
+
+resolve:
+	uv run --directory pipelines python -m pipelines.cli resolve \
+		--batch-id $(BATCH_ID) \
+		--silver-dir ../data/silver \
+		--gold-dir ../data/gold
 
 inspect-quarantine:
 	uv run --directory pipelines python -c "from pipelines.spark import build_spark_session; s = build_spark_session('inspect'); s.read.parquet('../data/bronze/_quarantine').select('_source_system', '_quarantine_reason', 'raw_payload').show(50, truncate=False); s.stop()"
