@@ -1,3 +1,4 @@
+from pyspark.resource import profile
 from pyspark.sql import DataFrame, Column, functions as F
 
 _EPOCH_FALLBACK_STR = "1900-01-01"
@@ -118,4 +119,211 @@ def build_person_profiles(
 
     return profiles.join(review_people, on="person_id", how="left").withColumn(
         "has_pending_review", F.coalesce(F.col("has_pending_review"), F.lit(False))
+    )
+
+
+"""
+=== police_cad ===
+  cad_priority: ['IMMEDIATE', 'PRIORITY', 'SCHEDULED']
+  cad_status: ['CLOSED', 'TRIAGE_PENDING', 'HANDOFF_PENDING', 'OPEN']
+  intel_marker: ['OFFICER_SAFETY_WARNING', 'VIOLENCE_MARKER', 'ACTIVE_INVESTIGATION', None]
+
+=== nhs_111 ===
+  acuity_band: ['RED', 'AMBER', 'GREEN']
+  has_active_care_plan: [True, False]
+  markings: [['NHS_CLINICAL']]
+
+=== la_safeguarding ===
+  alert_level: ['VULNERABLE_ADULT', 'CHILD_PROTECTION']
+  risk_category: ['EXPLOITATION', 'NEGLECT', 'HOUSING_CRISIS', 'SELF_HARM', 'DOMESTIC_ABUSE']
+  active_flag: [True, False]
+  restricted_flag: [True, False]
+"""
+
+
+def _worst_enum(col_name: str, ranked_values: tuple[str, ...], alias: str) -> Column:
+    """Return the highest-severity enum value based on ranked_values (lowest -> highest)."""
+    rank_expr = F.lit(None).cast("int")
+    for rank, value in enumerate(ranked_values, start=1):
+        rank_expr = F.when(F.col(col_name) == value, F.lit(rank)).otherwise(rank_expr)
+    return F.max_by(F.col(col_name), rank_expr).alias(alias)
+
+
+def build_triage_queue(
+    *,
+    profiles_df: DataFrame,
+    link_map_df: DataFrame,
+    cad_df: DataFrame,
+    nhs_df: DataFrame,
+    la_df: DataFrame,
+) -> DataFrame:
+    cad_summary = (
+        cad_df.join(
+            link_map_df.filter(F.col("source_system") == "police_cad").select(
+                "person_id", "source_record_id"
+            ),
+            on=(F.col("source_record_id") == F.col("cad_ref")),
+            how="inner",
+        )
+        .withColumn(
+            "_event_ts",
+            F.coalesce(
+                F.col("updated_at").cast("timestamp"),
+                F.col("call_received_at").cast("timestamp"),
+                F.lit(_EPOCH_FALLBACK_STR).cast("timestamp"),
+            ),
+        )
+        .groupBy("person_id")
+        .agg(
+            F.count("*").alias("cad_incident_count"),
+            F.sum(
+                F.when(F.col("cad_status") != "CLOSED", F.lit(1)).otherwise(F.lit(0))
+            ).alias("open_cad_count"),
+            F.sum(
+                F.when(F.col("cad_priority") == "IMMEDIATE", F.lit(1)).otherwise(
+                    F.lit(0)
+                )
+            ).alias("immediate_cad_count"),
+            F.max(
+                F.when(
+                    F.col("intel_marker").contains("OFFICER_SAFETY_WARNING"),
+                    F.lit(True),
+                ).otherwise(F.lit(False))
+            ).alias("has_officer_safety_warning"),
+            _survive("cad_priority", "_event_ts").alias("latest_cad_priority"),
+            _survive("cad_status", "_event_ts").alias("latest_cad_status"),
+            _survive("incident_category", "_event_ts").alias("latest_cad_category"),
+            _survive("cad_notes", "_event_ts").alias("latest_cad_notes"),
+        )
+    )
+
+    acuity_ranking = (
+        F.when(F.col("acuity_band") == "RED", 3)
+        .when(F.col("acuity_band") == "AMBER", 2)
+        .when(F.col("acuity_band") == "GREEN", 1)
+    )
+
+    nhs_summary = (
+        nhs_df.join(
+            link_map_df.filter(F.col("source_system") == "nhs_111").select(
+                "person_id", "source_record_id"
+            ),
+            on=(F.col("source_record_id") == F.col("encounter_id")),
+            how="inner",
+        )
+        .groupBy("person_id")
+        .agg(
+            F.count("*").alias("nhs_encounter_count"),
+            F.max_by("acuity_band", acuity_ranking).alias("highest_acuity_band"),
+            F.max("has_active_care_plan").alias("has_active_care_plan"),
+            _survive("preferred_response_guidance", "triage_timestamp").alias(
+                "latest_response_guidance"
+            ),
+            _survive("crisis_team_phone", "triage_timestamp"),
+            _survive("diagnosis_summary", "triage_timestamp").alias(
+                "latest_diagnosis_summary"
+            ),
+            _survive("current_medications", "triage_timestamp"),
+            F.array_sort(F.array_distinct(F.flatten(F.collect_set("markings")))).alias(
+                "nhs_markings"
+            ),
+        )
+    )
+
+    la_summary = (
+        la_df.join(
+            link_map_df.filter(F.col("source_system") == "la_safeguarding").select(
+                "person_id", "source_record_id"
+            ),
+            on=(F.col("source_record_id") == F.col("case_id")),
+            how="inner",
+        )
+        .groupBy("person_id")
+        .agg(
+            F.count("*").alias("la_case_count"),
+            F.max("active_flag").alias("has_active_safeguarding"),
+            _worst_enum(
+                "alert_level",
+                ("VULNERABLE_ADULT", "CHILD_PROTECTION"),
+                "highest_alert_level",
+            ),
+            F.array_sort(F.collect_set("risk_category")).alias("risk_categories"),
+            F.max("restricted_flag").alias("is_la_restricted"),
+            _survive("lead_social_worker", "last_reviewed_date"),
+            _survive("case_notes", "last_reviewed_date").alias("latest_la_case_notes"),
+        )
+    )
+
+    profile_summaries = (
+        profiles_df.join(cad_summary, on="person_id", how="left")
+        .join(nhs_summary, on="person_id", how="left")
+        .join(la_summary, on="person_id", how="left")
+    ).withColumns(
+        {
+            # Coalesce Count -> 0
+            "cad_incident_count": F.coalesce(F.col("cad_incident_count"), F.lit(0)),
+            "open_cad_count": F.coalesce(F.col("open_cad_count"), F.lit(0)),
+            "immediate_cad_count": F.coalesce(F.col("immediate_cad_count"), F.lit(0)),
+            "nhs_encounter_count": F.coalesce(F.col("nhs_encounter_count"), F.lit(0)),
+            "la_case_count": F.coalesce(F.col("la_case_count"), F.lit(0)),
+            # Coalesce Booleans -> False
+            "has_officer_safety_warning": F.coalesce(
+                F.col("has_officer_safety_warning"), F.lit(False)
+            ),
+            "has_active_care_plan": F.coalesce(
+                F.col("has_active_care_plan"), F.lit(False)
+            ),
+            "has_active_safeguarding": F.coalesce(
+                F.col("has_active_safeguarding"), F.lit(False)
+            ),
+            "is_la_restricted": F.coalesce(F.col("is_la_restricted"), F.lit(False)),
+            # Arrays -> []
+            "nhs_markings": F.coalesce(
+                F.col("nhs_markings"), F.array().cast("array<string>")
+            ),
+            "risk_categories": F.coalesce(
+                F.col("risk_categories"), F.array().cast("array<string>")
+            ),
+        }
+    )
+
+    rules: list[tuple[Column, int, str]] = [
+        (F.col("has_active_safeguarding"), 25, "ACTIVE_SAFEGUARDING"),
+        (
+            F.col("highest_alert_level") == "CHILD_PROTECTION",
+            20,
+            "CHILD_PROTECTION_ALERT",
+        ),
+        (F.col("highest_acuity_band") == "RED", 25, "NHS_RED_ACUITY"),
+        (F.col("highest_acuity_band") == "AMBER", 10, "NHS_AMBER_ACUITY"),
+        (F.col("immediate_cad_count") > 0, 20, "IMMEDIATE_CAD_INCIDENT"),
+        (F.col("open_cad_count") > 0, 10, "ACTIVE_CAD_INCIDENT"),
+        (F.col("has_officer_safety_warning"), 15, "OFFICER_SAFETY_WARNING"),
+        (F.col("agency_count") >= 2, 10, "MULTI_AGENCY_INVOLVEMENT"),
+        (F.col("mention_count") >= 5, 10, "HIGH_REPEAT_CONTACT"),
+    ]
+
+    return (
+        profile_summaries.withColumns(
+            {
+                "risk_score": sum(
+                    (
+                        F.when(cond, F.lit(pts)).otherwise(F.lit(0))
+                        for cond, pts, _ in rules
+                    ),
+                    F.lit(0),
+                ),
+                "risk_factors": F.array_compact(
+                    F.array([F.when(cond, F.lit(label)) for cond, _, label in rules])
+                ),
+            }
+        )
+        .withColumn(
+            "risk_tier",
+            F.when(F.col("risk_score") >= 70, F.lit("CRITICAL"))
+            .when(F.col("risk_score") >= 45, F.lit("HIGH"))
+            .when(F.col("risk_score") >= 20, F.lit("MEDIUM"))
+            .otherwise(F.lit("LOW")),
+        )
+        .orderBy(F.desc("risk_score"), F.desc("last_seen_at"))
     )
