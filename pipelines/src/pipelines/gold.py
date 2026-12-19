@@ -341,7 +341,12 @@ def build_triage_queue(
                 | F.col("latest_cad_notes").isNotNull(),
                 F.lit("POLICE_INTEL"),
             ),
-            F.when(F.col("is_la_restricted"), F.lit("LA_RESTRICTED")),
+            F.when(
+                F.col("is_la_restricted")
+                | F.col("latest_la_case_notes").isNotNull()
+                | F.col("lead_social_worker").isNotNull(),
+                F.lit("LA_RESTRICTED"),
+            ),
         )
     )
 
