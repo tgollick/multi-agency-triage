@@ -5,22 +5,13 @@ from pathlib import Path
 from pyspark.sql import Column, DataFrame, SparkSession
 from pyspark.sql import functions as F
 
+from shared.governance import (
+    FIELD_MARKINGS,
+    get_allowed_markings,
+    redaction_placeholder,
+)
+
 _EPOCH_FALLBACK_STR = "1900-01-01"
-
-FIELD_MARKINGS: dict[str, str] = {
-    "latest_cad_notes": "POLICE_INTEL",
-    "latest_diagnosis_summary": "NHS_CLINICAL",
-    "current_medications": "NHS_CLINICAL",
-    "lead_social_worker": "LA_RESTRICTED",
-    "latest_la_case_notes": "LA_RESTRICTED",
-}
-
-ROLE_MARKINGS: dict[str, set[str]] = {
-    "POLICE_DISPATCHER": {"POLICE_INTEL"},
-    "NHS_CLINICIAN": {"NHS_CLINICAL"},
-    "LA_SOCIAL_WORKER": {"LA_RESTRICTED"},
-    "MASH_COORDINATOR": {"POLICE_INTEL", "NHS_CLINICAL", "LA_RESTRICTED"},
-}
 
 
 @dataclass(frozen=True)
@@ -382,22 +373,17 @@ def build_triage_queue(
 
 
 def project_for_role(triage_df: DataFrame, role: str) -> DataFrame:
-    if role not in ROLE_MARKINGS:
-        raise ValueError(f"Role not found in valid role markings: {role}")
+    allowed_markings = get_allowed_markings(role)
+    updates = {
+        col_name: F.when(
+            F.col(col_name).isNotNull(),
+            F.lit(redaction_placeholder(marking)),
+        )
+        for col_name, marking in FIELD_MARKINGS.items()
+        if col_name in triage_df.columns and marking not in allowed_markings
+    }
 
-    allowed_markings = ROLE_MARKINGS[role]
-    updated_columns = {}
-
-    for col_name, marking in FIELD_MARKINGS.items():
-        if marking not in allowed_markings:
-            updated_columns[col_name] = F.when(
-                F.col(col_name).isNotNull(), F.lit(f"[REDACTED: {marking}]")
-            )
-
-    if not updated_columns:
-        return triage_df
-
-    return triage_df.withColumns(updated_columns)
+    return triage_df.withColumns(updates) if updates else triage_df
 
 
 def run_gold_layer(

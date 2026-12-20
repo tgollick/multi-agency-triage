@@ -1,0 +1,30 @@
+[project]
+name = "multi-agency-triage"
+version = "0.1.0"
+description = "Multi-agency triage data pipeline, governed serving layer, and stewardship API"
+authors = [{ name = "Thomas Gollick", email = "thomasgollick@gmail.com" }]
+requires-python = ">=3.12"
+dependencies = []
+
+[dependency-groups]
+pipelines = ["psycopg[binary]>=3.3.10", "pyarrow>=26.0.1", "pyspark>=4.3.0"]
+api = ["fastapi", "uvicorn[standard]", "psycopg[binary,pool]>=3.3.10"]
+dev = ["pytest>=9.2.0", "ruff>=0.17.7", "httpx"]
+
+[tool.uv]
+# Ensures bare `uv run` keeps all three groups installed instead of pruning unrequested ones
+default-groups = ["pipelines", "api", "dev"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["shared", "pipelines", "api"]
+
+[tool.pytest.ini_options]
+testpaths = ["pipelines/tests", "api/tests"]
+
+[tool.pyright]
+venvPath = "."
+venv = ".venv"
