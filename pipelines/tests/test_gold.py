@@ -444,7 +444,7 @@ def test_project_for_role_redacts_disallowed_fields_and_preserves_nulls(
         if marking in allowed:
             assert projected["PER-FULL"][col_name] == f"raw_{col_name}"
         else:
-            assert projected["PER-FULL"][col_name] == f"[REDACTED: {marking}]"
+            assert projected["PER-FULL"][col_name] == f"REDACTED: {marking}"
         # NULL values must stay NULL rather than leaking presence via redaction marker
         assert projected["PER-NULL"][col_name] is None
 

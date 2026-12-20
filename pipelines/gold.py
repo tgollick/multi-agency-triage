@@ -7,6 +7,7 @@ from pyspark.sql import functions as F
 
 from shared.governance import (
     FIELD_MARKINGS,
+    ROLE_MARKINGS,
     get_allowed_markings,
     redaction_placeholder,
 )
