@@ -304,9 +304,16 @@ def run_entity_resolution(
     mentions_df = edges_df = link_map_df = None
     try:
         # Formatting and flattening of table structures with column name normalisation for matching edges
-        mentions_df = extract_person_mentions(
-            nhs_df=nhs_sdf, cad_df=cad_sdf, la_df=la_sdf
-        ).cache()
+        mentions_df = (
+            extract_person_mentions(nhs_df=nhs_sdf, cad_df=cad_sdf, la_df=la_sdf)
+            .cache()
+            .withColumns(
+                {
+                    "_er_batch_id": F.lit(batch_id),
+                    "_er_processed_at": F.lit(processed_at).cast("timestamp"),
+                }
+            )
+        )
 
         # Taking flattened normalised tables and comparing values depending on how unique of a representation
         # they are to an individual, in tier stages, 1-4, 1 higher confidence (NHS Number), 4 lower confidence.
@@ -360,6 +367,7 @@ def run_entity_resolution(
         # Writing the results back to gold folder
         edges_df.write.mode("overwrite").parquet(str(gold_dir / "entity_match_edges"))
         link_map_df.write.mode("overwrite").parquet(str(gold_dir / "person_link_map"))
+        mentions_df.write.mode("overwrite").parquet(str(gold_dir / "person_mentions"))
 
         return EntityResolutionAudit(
             total_mentions=total_mentions,

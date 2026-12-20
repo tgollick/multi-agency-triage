@@ -4,7 +4,11 @@ version = "0.1.0"
 description = "Add your description here"
 authors = [{ name = "Thomas Gollick", email = "thomasgollick@gmail.com" }]
 requires-python = ">=3.12"
-dependencies = ["pyspark>=4.3.0"]
+dependencies = [
+    "psycopg[binary]>=3.3.10",
+    "pyarrow>=26.0.1",
+    "pyspark>=4.3.0",
+]
 
 [project.scripts]
 pipelines = "pipelines:main"
