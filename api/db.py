@@ -1,11 +1,12 @@
+import os
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
-import os
 from typing import Annotated, Any
+
 from fastapi import Depends, FastAPI, Request
 from psycopg import Connection
+from psycopg.rows import DictRow, dict_row
 from psycopg_pool import ConnectionPool
-from psycopg.rows import dict_row, DictRow
 
 
 @asynccontextmanager

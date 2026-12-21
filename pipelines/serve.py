@@ -1,7 +1,8 @@
 from pathlib import Path
 from typing import Any
-from psycopg import Connection, sql
+
 import pyarrow.parquet as pq
+from psycopg import Connection, sql
 
 _COLUMN_SCHEMA: dict[str, list[str]] = {
     "person_mentions": [
