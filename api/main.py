@@ -3,11 +3,20 @@ from typing import Annotated, Any
 import psycopg
 from fastapi import FastAPI, HTTPException, Query, status
 from psycopg import sql
+from starlette.status import HTTP_503_SERVICE_UNAVAILABLE
 
 from api.audit import log_access
-from api.auth import CurrentActor
+from api.auth import CoordinatorActor, CurrentActor
 from api.db import DbConn, lifespan
-from api.models import HealthResponse, MentionSummary, PersonDetail, TriagePerson
+from api.models import (
+    HealthResponse,
+    MentionSummary,
+    PersonDetail,
+    ReviewQueueItem,
+    StewardDecisionRequest,
+    StewardDecisionResponse,
+    TriagePerson,
+)
 from shared.governance import redact_record
 
 app = FastAPI(title="Multi-Agency Triage API", lifespan=lifespan)
@@ -149,3 +158,160 @@ def get_person(
     profile = redact_record(profile_row, current_actor.role)
 
     return PersonDetail(**profile, mentions=[MentionSummary(**m) for m in mention_rows])
+
+
+@app.get("/review-queue")
+def get_review_queue(
+    actor: CoordinatorActor,
+    conn: DbConn,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> list[ReviewQueueItem]:
+    params: dict[str, Any] = {
+        "limit": limit,
+        "offset": offset,
+    }
+
+    query = sql.SQL(
+        """
+        SELECT
+            e.mention_id_a,
+            e.mention_id_b,
+            e.match_rule,
+            e.confidence_score,
+            e.matched_rules,
+            e.merge_status,
+            to_jsonb(ma) AS mention_a,
+            to_jsonb(mb) AS mention_b
+        FROM serving.entity_match_edges e
+        INNER JOIN serving.person_mentions ma 
+        ON ma.mention_id_a = e.mention_id_a
+        INNER JOIN serving.person_mentions mb
+        ON mb.mention_id_b = e.mention_id_b
+        WHERE e.merge_status = 'NEEDS_REVIEW'
+        AND NOT EXISTS (
+            SELECT 1
+            FROM ops.steward_edge_decisions d
+            WHERE d.mention_id_a = e.mention_id_a
+            AND d.mention_id_b = e.mention_id_b
+        )
+        ORDER BY e.confidence_score DESC, e.mention_id_a, e.mention_id_b
+        LIMIT {} OFFSET {}
+        """
+    ).format(sql.Placeholder("limit"), sql.Placeholder("offset"))
+
+    with conn.transaction():
+        try:
+            rows = conn.execute(query, params).fetchall()
+
+            log_access(
+                conn,
+                actor,
+                "VIEW_REVIEW_QUEUE",
+                metadata={
+                    "offset": offset,
+                    "limit": limit,
+                    "returned_count": len(rows),
+                },
+            )
+        except psycopg.Error as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Error querying database, service currently unavailable",
+            ) from exc
+
+    return [ReviewQueueItem.model_validate(**r) for r in rows]
+
+
+@app.post("/review-queue/decisions", status_code=status.HTTP_201_CREATED)
+def create_review_decision(
+    conn: DbConn, actor: CoordinatorActor, payload: StewardDecisionRequest
+) -> StewardDecisionResponse:
+    with conn.transaction():
+        try:
+            edge = conn.execute(
+                """
+                SELECT merge_status
+                FROM serving.entity_match_edges
+                WHERE mention_id_a = %(mention_id_a)s AND mention_id_b = %(mention_id_b)s
+                """,
+                {
+                    "mention_id_a": payload.mention_id_a,
+                    "mention_id_b": payload.mention_id_b,
+                },
+            ).fetchone()
+
+            if not edge:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Edge not found",
+                )
+
+            if edge["merge_status"] != "NEEDS_REVIEW":
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Edge is not marked for review",
+                )
+
+            saved_row = conn.execute(
+                """
+                INSERT INTO ops.steward_edge_decisions (
+                    mention_id_a,
+                    mention_id_b,
+                    decision,
+                    rationale,
+                    decided_by,
+                    decided_role
+                )
+                VALUES (
+                    %(mention_id_a)s,
+                    %(mention_id_b)s,
+                    %(decision)s,
+                    %(rationale)s,
+                    %(decided_by)s,
+                    %(decided_role)s
+                )
+                ON CONFLICT (mention_id_a, mention_id_b)
+                DO UPDATE SET
+                    decision     = EXCLUDED.decision,
+                    rationale    = EXCLUDED.rationale,
+                    decided_by   = EXCLUDED.decided_by,
+                    decided_role = EXCLUDED.decided_role,
+                    decided_at   = NOW()
+                RETURNING *
+                """,
+                (
+                    {
+                        "mention_id_a": payload.mention_id_a,
+                        "mention_id_b": payload.mention_id_b,
+                        "decision": payload.decision,
+                        "rationale": payload.rationale,
+                        "decided_by": actor.actor_id,
+                        "decided_role": actor.role,
+                    }
+                ),
+            ).fetchone()
+
+            if not saved_row:
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail="Row update cannot be completed",
+                )
+
+            log_access(
+                conn,
+                actor,
+                action="SUBMIT_EDGE_DECISION",
+                metadata={
+                    "mention_id_a": payload.mention_id_a,
+                    "mention_id_b": payload.mention_id_b,
+                    "decision": payload.decision,
+                },
+            )
+        except psycopg.Error as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Error querying database, service currently unavailable",
+            ) from exc
+
+    return StewardDecisionResponse.model_validate(saved_row)

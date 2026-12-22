@@ -47,3 +47,16 @@ def get_actor(
 
 
 CurrentActor = Annotated[Actor, Depends(get_actor)]
+
+
+def required_coordinator(actor: CurrentActor) -> Actor:
+    if actor.role != "MASH_COORDINATOR":
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Current actor is not of role MASH_COORDINATOR",
+        )
+
+    return actor
+
+
+CoordinatorActor = Annotated[Actor, Depends(required_coordinator)]
