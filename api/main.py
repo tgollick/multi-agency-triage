@@ -185,9 +185,9 @@ def get_review_queue(
             to_jsonb(mb) AS mention_b
         FROM serving.entity_match_edges e
         INNER JOIN serving.person_mentions ma 
-        ON ma.mention_id_a = e.mention_id_a
+        ON ma.mention_id = e.mention_id_a
         INNER JOIN serving.person_mentions mb
-        ON mb.mention_id_b = e.mention_id_b
+        ON mb.mention_id = e.mention_id_b
         WHERE e.merge_status = 'NEEDS_REVIEW'
         AND NOT EXISTS (
             SELECT 1
@@ -220,7 +220,7 @@ def get_review_queue(
                 detail="Error querying database, service currently unavailable",
             ) from exc
 
-    return [ReviewQueueItem.model_validate(**r) for r in rows]
+    return [ReviewQueueItem.model_validate(r) for r in rows]
 
 
 @app.post("/review-queue/decisions", status_code=status.HTTP_201_CREATED)
