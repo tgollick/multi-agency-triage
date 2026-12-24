@@ -1,14 +1,14 @@
-from collections.abc import Iterator
-from datetime import datetime
 import os
 import uuid
+from collections.abc import Iterator
+from datetime import datetime
 
-from fastapi.testclient import TestClient
 import psycopg
-from psycopg.rows import dict_row, DictRow
 import pytest
+from fastapi.testclient import TestClient
+from psycopg.rows import DictRow, dict_row
 
-from api.main import app  # noqa: E402
+from api.main import app
 
 
 @pytest.fixture(scope="module")
@@ -18,13 +18,12 @@ def client() -> Iterator[TestClient]:
 
 
 @pytest.fixture(scope="module")
-def db_conn() -> Iterator[psycopg.Connection[DictRow]]:
-    with psycopg.connect(
-        os.environ["DATABASE_URL"],
-        autocommit=True,
-        row_factory=dict_row,
-    ) as conn:
-        yield conn
+def db_conn() -> Iterator[psycopg.Cursor[DictRow]]:
+    with (
+        psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as conn,
+        conn.cursor(row_factory=dict_row) as cur,
+    ):
+        yield cur
 
 
 def actor_headers(actor_id: str | None, role: str | None) -> dict[str, str]:
@@ -100,7 +99,7 @@ def test_submit_decision_blocks_non_coordinator_with_403(client: TestClient) -> 
 
 
 def test_triage_ranking_pagination_and_audit_log(
-    client: TestClient, db_conn: psycopg.Connection
+    client: TestClient, db_conn: psycopg.Cursor[DictRow]
 ) -> None:
     actor_id = unique_actor("triage")
     headers = actor_headers(actor_id, "MASH_COORDINATOR")
@@ -213,7 +212,7 @@ def test_triage_redacts_cross_agency_fields_for_single_agency_role(
 
 
 def test_person_detail_returns_mentions_and_logs_audit(
-    client: TestClient, db_conn: psycopg.Connection
+    client: TestClient, db_conn: psycopg.Cursor[DictRow]
 ) -> None:
     actor_id = unique_actor("person")
     headers = actor_headers(actor_id, "MASH_COORDINATOR")
@@ -256,7 +255,7 @@ def test_person_detail_unknown_id_returns_404(client: TestClient) -> None:
 
 
 def test_review_queue_returns_pending_pairs_and_logs_audit(
-    client: TestClient, db_conn: psycopg.Connection
+    client: TestClient, db_conn: psycopg.Cursor[DictRow]
 ) -> None:
     actor_id = unique_actor("queue")
     headers = actor_headers(actor_id, "MASH_COORDINATOR")
@@ -329,18 +328,18 @@ def test_decision_missing_edge_returns_404(client: TestClient) -> None:
 
 
 def test_decision_non_review_edge_returns_409(
-    client: TestClient, db_conn: psycopg.Connection
+    client: TestClient, db_conn: psycopg.Cursor[DictRow]
 ) -> None:
     auto_edge = db_conn.execute(
         """
         SELECT mention_id_a, mention_id_b
         FROM serving.entity_match_edges
-        WHERE merge_status != 'NEEDS_REVIEW'
+        WHERE merge_status = 'AUTO_MERGED'
         LIMIT 1
         """
     ).fetchone()
     if auto_edge is None:
-        pytest.skip("No non-NEEDS_REVIEW edges in serving.entity_match_edges")
+        pytest.skip("No AUTO_MERGED edges in serving.entity_match_edges")
 
     resp = client.post(
         "/review-queue/decisions",
@@ -356,7 +355,7 @@ def test_decision_non_review_edge_returns_409(
 
 
 def test_decision_canonicalises_removes_from_queue_upserts_and_audits(
-    client: TestClient, db_conn: psycopg.Connection
+    client: TestClient, db_conn: psycopg.Cursor[DictRow]
 ) -> None:
     actor_id = unique_actor("steward")
     headers = actor_headers(actor_id, "MASH_COORDINATOR")

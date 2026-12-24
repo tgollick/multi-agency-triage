@@ -1,4 +1,5 @@
 import argparse
+import os
 from pathlib import Path
 
 from pipelines.bronze import run_bronze_ingestion
@@ -49,6 +50,11 @@ def build_parser() -> argparse.ArgumentParser:
         type=float,
         default=0.80,
         help="Minimum confidence threshold for auto-merge (default: 0.80)",
+    )
+    resolver_p.add_argument(
+        "--database-url",
+        type=str,
+        default=None,
     )
 
     gold_p = sub.add_parser("gold", help="Run gold triage and audit")
@@ -144,9 +150,15 @@ def main() -> None:
                 gold_dir=args.gold_dir,
                 batch_id=args.batch_id,
                 min_confidence=args.min_confidence,
+                database_url=args.database_url or os.environ.get("DATABASE_URL"),
             )
 
-        total_edges = audit.auto_merged_edges + audit.review_queue_edges
+        total_edges = (
+            audit.auto_merged_edges
+            + audit.review_queue_edges
+            + audit.steward_approved_edges
+            + audit.steward_rejected_edges
+        )
         multi_mention_people = audit.unique_people - audit.singleton_count
 
         print(
@@ -164,6 +176,8 @@ def main() -> None:
         print("-" * 56)
         print(f"{'Total candidate match edges':<36} {total_edges:>18,}")
         print(f"{'  - Auto-merged edges':<36} {audit.auto_merged_edges:>18,}")
+        print(f"{'  - Steward approved edges':<36} {audit.steward_approved_edges:>18,}")
+        print(f"{'  - Steward rejected edges':<36} {audit.steward_rejected_edges:>18,}")
         print(f"{'  - Review queue edges':<36} {audit.review_queue_edges:>18,}")
         print("-" * 56)
 

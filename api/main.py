@@ -247,10 +247,10 @@ def create_review_decision(
                     detail="Edge not found",
                 )
 
-            if edge["merge_status"] != "NEEDS_REVIEW":
+            if edge["merge_status"] == "AUTO_MERGED":
                 raise HTTPException(
                     status_code=status.HTTP_409_CONFLICT,
-                    detail="Edge is not marked for review",
+                    detail="Edge is not available for review/updates",
                 )
 
             saved_row = conn.execute(

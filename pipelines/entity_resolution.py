@@ -2,10 +2,20 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
+import psycopg
 from pyspark.sql import DataFrame, SparkSession, Window
 from pyspark.sql import functions as F
+from pyspark.sql.types import StringType, StructField, StructType
 
 from pipelines.cleaning import blank_to_null
+
+STEWARD_DECISION_SCHEMA = StructType(
+    [
+        StructField("mention_id_a", StringType(), False),
+        StructField("mention_id_b", StringType(), False),
+        StructField("decision", StringType(), False),
+    ]
+)
 
 
 @dataclass(frozen=True)
@@ -16,6 +26,8 @@ class EntityResolutionAudit:
     multi_agency_people: int
     auto_merged_edges: int
     review_queue_edges: int
+    steward_approved_edges: int
+    steward_rejected_edges: int
 
 
 def extract_person_mentions(
@@ -196,7 +208,11 @@ def resolve_connected_components(
     min_confidence: float = 0.80,
     max_iterations: int = 20,
 ) -> DataFrame:
-    strong_edges = edges_df.filter(F.col("confidence_score") >= min_confidence)
+    strong_edges = (
+        edges_df.filter(F.col("merge_status").isin("AUTO_MERGED", "STEWARD_APPROVED"))
+        if "merge_status" in edges_df.columns
+        else edges_df.filter(F.col("confidence_score") >= min_confidence)
+    )
 
     undirected_edges = (
         strong_edges.select(
@@ -284,6 +300,7 @@ def run_entity_resolution(
     gold_dir: Path,
     batch_id: str,
     min_confidence: float = 0.80,
+    database_url: str | None = None,
 ):
     # Fail fast, not previous sources for silver found raise error
     for feed in ("police_cad", "nhs_111", "la_safeguarding"):
@@ -317,14 +334,20 @@ def run_entity_resolution(
 
         # Taking flattened normalised tables and comparing values depending on how unique of a representation
         # they are to an individual, in tier stages, 1-4, 1 higher confidence (NHS Number), 4 lower confidence.
+        decisions_df = (
+            load_steward_decisions(spark, database_url)
+            if database_url
+            else spark.createDataFrame([], schema=STEWARD_DECISION_SCHEMA)
+        )
+
         edges_df = (
-            generate_match_edges(mentions_df)
+            apply_steward_decisions(
+                generate_match_edges(mentions_df),
+                decisions_df,
+                min_confidence=min_confidence,
+            )
             .withColumns(
                 {
-                    "merge_status": F.when(
-                        F.col("confidence_score") >= min_confidence,
-                        F.lit("AUTO_MERGED"),
-                    ).otherwise(F.lit("NEEDS_REVIEW")),
                     "_er_batch_id": F.lit(batch_id),
                     "_er_processed_at": F.lit(processed_at),
                 }
@@ -363,6 +386,12 @@ def run_entity_resolution(
         review_queue_edges = edges_df.filter(
             F.col("merge_status") == "NEEDS_REVIEW"
         ).count()
+        steward_approved_edges = edges_df.filter(
+            F.col("merge_status") == "STEWARD_APPROVED"
+        ).count()
+        steward_rejected_edges = edges_df.filter(
+            F.col("merge_status") == "STEWARD_REJECTED"
+        ).count()
 
         # Writing the results back to gold folder
         edges_df.write.mode("overwrite").parquet(str(gold_dir / "entity_match_edges"))
@@ -376,8 +405,41 @@ def run_entity_resolution(
             multi_agency_people=multi_agency_people,
             auto_merged_edges=auto_merged_edges,
             review_queue_edges=review_queue_edges,
+            steward_approved_edges=steward_approved_edges,
+            steward_rejected_edges=steward_rejected_edges,
         )
     finally:
         for df in (mentions_df, edges_df, link_map_df):
             if df is not None:
                 df.unpersist()
+
+
+def load_steward_decisions(spark: SparkSession, database_url: str) -> DataFrame:
+    with psycopg.connect(database_url, autocommit=True) as conn:
+        decision_rows = conn.execute(
+            """
+                SELECT mention_id_a, mention_id_b, decision
+                FROM ops.steward_edge_decisions
+                """
+        ).fetchall()
+
+    return spark.createDataFrame(decision_rows, schema=STEWARD_DECISION_SCHEMA)
+
+
+def apply_steward_decisions(
+    edges_df: DataFrame, decisions_df: DataFrame, *, min_confidence: float = 0.80
+) -> DataFrame:
+    return (
+        edges_df.join(decisions_df, ["mention_id_a", "mention_id_b"], how="left")
+        .withColumns(
+            {
+                "merge_status": F.when(
+                    F.col("decision") == "APPROVE", F.lit("STEWARD_APPROVED")
+                )
+                .when(F.col("decision") == "REJECT", F.lit("STEWARD_REJECTED"))
+                .when(F.col("confidence_score") >= min_confidence, F.lit("AUTO_MERGED"))
+                .otherwise(F.lit("NEEDS_REVIEW"))
+            }
+        )
+        .drop("decision")
+    )
