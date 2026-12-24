@@ -2,7 +2,10 @@
 
 BATCH_ID ?= 20261213
 ROLE ?= MASH_COORDINATOR
-DATABASE_URL ?= postgresql://triage_admin:triage_dev_password@localhost:5432/triage_ontology
+
+ifneq (,$(wildcard .env))
+export UV_ENV_FILE := .env
+endif
 
 pipeline: bronze silver resolve gold
 
@@ -37,11 +40,11 @@ gold:
 		--gold-dir data/gold
 
 serve:
-	DATABASE_URL="$(DATABASE_URL)" uv run python -m pipelines.serve \
+	uv run python -m pipelines.serve \
 		--gold-dir data/gold
 
 api:
-	DATABASE_URL="$(DATABASE_URL)" uv run uvicorn api.main:app --reload
+	uv run uvicorn api.main:app --reload
 
 view-triage:
 	uv run python -m pipelines.cli view-triage \
@@ -52,10 +55,10 @@ inspect-quarantine:
 	uv run python -c "from pipelines.spark import build_spark_session; s = build_spark_session('inspect'); s.read.parquet('data/bronze/_quarantine').select('_source_system', '_quarantine_reason', 'raw_payload').show(50, truncate=False); s.stop()"
 
 test-pipelines:
-	uv run pytest pipelines/tests -v
+	uv run pytest tests --ignore=tests/test_api.py -v
 
 test-api:
-	uv run pytest api/tests -v
+	uv run pytest tests/test_api.py -v
 
 test:
-	uv run pytest -v
+	uv run pytest tests -v

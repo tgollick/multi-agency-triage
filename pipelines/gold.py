@@ -233,6 +233,14 @@ def build_triage_queue(
             on=(F.col("source_record_id") == F.col("encounter_id")),
             how="inner",
         )
+        .withColumn(
+            "_medications_text",
+            F.when(
+                F.col("current_medications").isNotNull()
+                & (F.size("current_medications") > 0),
+                F.array_join("current_medications", ", "),
+            ),
+        )
         .groupBy("person_id")
         .agg(
             F.count("*").alias("nhs_encounter_count"),
@@ -245,7 +253,9 @@ def build_triage_queue(
             _survive("diagnosis_summary", "triage_timestamp").alias(
                 "latest_diagnosis_summary"
             ),
-            _survive("current_medications", "triage_timestamp"),
+            _survive("_medications_text", "triage_timestamp").alias(
+                "current_medications"
+            ),
             F.array_sort(F.array_distinct(F.flatten(F.collect_set("markings")))).alias(
                 "nhs_markings"
             ),

@@ -12,12 +12,15 @@ from pyspark.sql.types import (
 )
 
 from pipelines.gold import (
-    FIELD_MARKINGS,
-    ROLE_MARKINGS,
     build_person_profiles,
     build_triage_queue,
     project_for_role,
     run_gold_layer,
+)
+
+from shared.governance import (
+    ROLE_MARKINGS,
+    FIELD_MARKINGS,
 )
 
 CAD_SCHEMA = StructType(
@@ -53,7 +56,7 @@ NHS_SCHEMA = StructType(
         StructField("phone", StringType(), True),
         StructField("acuity_band", StringType(), True),
         StructField("diagnosis_summary", StringType(), True),
-        StructField("current_medications", StringType(), True),
+        StructField("current_medications", ArrayType(StringType()), True),
         StructField("has_active_care_plan", BooleanType(), True),
         StructField("crisis_team_phone", StringType(), True),
         StructField("preferred_response_guidance", StringType(), True),

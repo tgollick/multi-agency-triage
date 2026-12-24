@@ -1,6 +1,9 @@
+import argparse
+import os
 from pathlib import Path
 from typing import Any
 
+import psycopg
 import pyarrow.parquet as pq
 from psycopg import Connection, sql
 
@@ -145,3 +148,36 @@ def serve(conn: Connection[Any], gold_dir: Path) -> dict[str, int]:
             row_counts[table_name] = len(rows)
 
     return row_counts
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        prog="pipelines.serve",
+        description="Load Gold Parquet tables into PostgreSQL serving schema",
+    )
+    parser.add_argument("--gold-dir", type=Path, required=True)
+    parser.add_argument(
+        "--database-url",
+        default=None,
+        help="Postgres connection URL (defaults to DATABASE_URL env var)",
+    )
+    args = parser.parse_args()
+
+    database_url = args.database_url or os.environ.get("DATABASE_URL")
+    if not database_url:
+        raise RuntimeError(
+            "DATABASE_URL is not set and --database-url was not provided"
+        )
+
+    with psycopg.connect(database_url) as conn:
+        counts = serve(conn, args.gold_dir)
+
+    print(f"\nLoaded Gold tables into Postgres (gold_dir={args.gold_dir})")
+    print("-" * 44)
+    for table_name, count in counts.items():
+        print(f"serving.{table_name:<26} {count:>8,}")
+    print("-" * 44)
+
+
+if __name__ == "__main__":
+    main()

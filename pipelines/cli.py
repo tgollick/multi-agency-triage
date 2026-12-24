@@ -4,10 +4,10 @@ from pathlib import Path
 from pipelines.bronze import run_bronze_ingestion
 from pipelines.entity_resolution import run_entity_resolution
 from pipelines.gold import (
-    ROLE_MARKINGS,
     project_for_role,
     run_gold_layer,
 )
+from shared.governance import ROLE_MARKINGS
 from pipelines.silver import run_silver_layer
 from pipelines.spark import spark_session
 

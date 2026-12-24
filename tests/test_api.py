@@ -5,7 +5,7 @@ import uuid
 
 from fastapi.testclient import TestClient
 import psycopg
-from psycopg.rows import dict_row
+from psycopg.rows import dict_row, DictRow
 import pytest
 
 from api.main import app  # noqa: E402
@@ -18,7 +18,7 @@ def client() -> Iterator[TestClient]:
 
 
 @pytest.fixture(scope="module")
-def db_conn() -> Iterator[psycopg.Connection]:
+def db_conn() -> Iterator[psycopg.Connection[DictRow]]:
     with psycopg.connect(
         os.environ["DATABASE_URL"],
         autocommit=True,

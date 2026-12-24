@@ -186,7 +186,7 @@ def ingest_single_feed(
         quarantine_rows = quarantine_cached.collect()
         quarantine_cached.unpersist()
     finally:
-        raw_df.persist()
+        raw_df.unpersist()
 
     detached_quarantine = spark.createDataFrame(
         quarantine_rows, schema=QUARANTINE_SCHEMA

@@ -23,7 +23,7 @@ build-backend = "hatchling.build"
 packages = ["shared", "pipelines", "api"]
 
 [tool.pytest.ini_options]
-testpaths = ["pipelines/tests", "api/tests"]
+testpaths = ["tests"]
 
 [tool.pyright]
 venvPath = "."
