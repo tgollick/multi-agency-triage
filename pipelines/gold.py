@@ -127,14 +127,28 @@ def build_person_profiles(
         F.max("max_edge_confidence").alias("max_match_confidence"),
     )
 
-    review_edges = edges_df.filter(F.col("merge_status") == "NEEDS_REVIEW")
+    links_a = link_map_df.select(
+        F.col("mention_id").alias("mention_id_a"),
+        F.col("person_id").alias("person_id_a"),
+    )
+
+    links_b = link_map_df.select(
+        F.col("mention_id").alias("mention_id_b"),
+        F.col("person_id").alias("person_id_b"),
+    )
+
+    unresolved_review_edges = (
+        edges_df.filter(F.col("merge_status") == "NEEDS_REVIEW")
+        .join(links_a, on="mention_id_a", how="inner")
+        .join(links_b, on="mention_id_b", how="inner")
+        .filter(F.col("person_id_a") != F.col("person_id_b"))
+    )
+
     review_people = (
-        review_edges.select(F.col("mention_id_a").alias("mention_id"))
-        .unionByName(review_edges.select(F.col("mention_id_b").alias("mention_id")))
-        .join(
-            link_map_df.select("mention_id", "person_id"), on="mention_id", how="inner"
+        unresolved_review_edges.select(F.col("person_id_a").alias("person_id"))
+        .unionByName(
+            unresolved_review_edges.select(F.col("person_id_b").alias("person_id"))
         )
-        .select("person_id")
         .distinct()
         .withColumn("has_pending_review", F.lit(True))
     )

@@ -186,6 +186,12 @@ def test_person_profiles_survivorship_and_review_flag(spark: SparkSession) -> No
                 family_name="Taylor",
                 full_name_norm="SAM TAYLOR",
             ),
+            _cad_row(
+                cad_ref="CAD-3",
+                given_name="Alex",
+                family_name="Smith",
+                full_name_norm="ALEX SMITH",
+            ),
         ],
         schema=CAD_SCHEMA,
     )
@@ -220,11 +226,12 @@ def test_person_profiles_survivorship_and_review_flag(spark: SparkSession) -> No
             ("nhs_111:NHS-1", "PER-1", "nhs_111", "NHS-1", 1.0),
             ("la_safeguarding:LA-1", "PER-1", "la_safeguarding", "LA-1", 0.9),
             ("police_cad:CAD-2", "PER-2", "police_cad", "CAD-2", 1.0),
+            ("police_cad:CAD-3", "PER-3", "police_cad", "CAD-3", None),
         ],
         schema=LINK_MAP_SCHEMA,
     )
     edges_df = spark.createDataFrame(
-        [("police_cad:CAD-1", "la_safeguarding:LA-1", "NEEDS_REVIEW")],
+        [("police_cad:CAD-1", "police_cad:CAD-3", "NEEDS_REVIEW")],
         schema=EDGES_SCHEMA,
     )
 
@@ -239,7 +246,7 @@ def test_person_profiles_survivorship_and_review_flag(spark: SparkSession) -> No
         ).collect()
     }
 
-    assert set(rows.keys()) == {"PER-1", "PER-2"}
+    assert set(rows.keys()) == {"PER-1", "PER-2", "PER-3"}
 
     p1 = rows["PER-1"]
     # Authoritative-first (NHS > LA > Police) even though Police is newer
@@ -258,6 +265,41 @@ def test_person_profiles_survivorship_and_review_flag(spark: SparkSession) -> No
     p2 = rows["PER-2"]
     assert p2["mention_count"] == 1
     assert p2["has_pending_review"] is False
+
+    # Unmerged review candidate on the other side of the edge is also flagged
+    assert rows["PER-3"]["has_pending_review"] is True
+
+
+def test_person_profiles_ignores_intra_cluster_review_edges(
+    spark: SparkSession,
+) -> None:
+    cad_df = spark.createDataFrame([_cad_row(cad_ref="CAD-1")], schema=CAD_SCHEMA)
+    nhs_df = spark.createDataFrame([], schema=NHS_SCHEMA)
+    la_df = spark.createDataFrame([_la_row(case_id="LA-1")], schema=LA_SCHEMA)
+    link_map_df = spark.createDataFrame(
+        [
+            ("police_cad:CAD-1", "PER-1", "police_cad", "CAD-1", 0.7),
+            ("la_safeguarding:LA-1", "PER-1", "la_safeguarding", "LA-1", 0.7),
+        ],
+        schema=LINK_MAP_SCHEMA,
+    )
+    # Both mentions are already resolved into PER-1 -> should NOT flag pending review
+    edges_df = spark.createDataFrame(
+        [("la_safeguarding:LA-1", "police_cad:CAD-1", "NEEDS_REVIEW")],
+        schema=EDGES_SCHEMA,
+    )
+
+    rows = build_person_profiles(
+        link_map_df=link_map_df,
+        edges_df=edges_df,
+        cad_df=cad_df,
+        nhs_df=nhs_df,
+        la_df=la_df,
+    ).collect()
+
+    assert len(rows) == 1
+    assert rows[0]["person_id"] == "PER-1"
+    assert rows[0]["has_pending_review"] is False
 
 
 def test_triage_queue_rollups_null_coalescing_and_scoring(spark: SparkSession) -> None:

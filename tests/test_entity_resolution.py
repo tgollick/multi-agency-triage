@@ -14,6 +14,7 @@ from pipelines.entity_resolution import (
     generate_match_edges,
     resolve_connected_components,
     run_entity_resolution,
+    apply_steward_decisions,
 )
 
 CAD_SCHEMA = StructType(
@@ -520,3 +521,64 @@ def test_run_entity_resolution_fails_fast_on_missing_silver_feed(
         run_entity_resolution(
             spark, silver_dir=silver_dir, gold_dir=gold_dir, batch_id="20261213"
         )
+
+
+def test_apply_steward_decisions_overrides_merge_behaviour(
+    spark: SparkSession,
+) -> None:
+    decision_schema = StructType(
+        [
+            StructField("mention_id_a", StringType(), False),
+            StructField("mention_id_b", StringType(), False),
+            StructField("decision", StringType(), False),
+        ]
+    )
+    mentions_df = spark.createDataFrame(
+        [
+            ("la_safeguarding:LA-1", "la_safeguarding", "LA-1"),
+            ("police_cad:CAD-1", "police_cad", "CAD-1"),
+            ("la_safeguarding:LA-2", "la_safeguarding", "LA-2"),
+            ("police_cad:CAD-2", "police_cad", "CAD-2"),
+            ("nhs_111:NHS-3", "nhs_111", "NHS-3"),
+            ("police_cad:CAD-3", "police_cad", "CAD-3"),
+        ],
+        schema=MINIMAL_MENTION_SCHEMA,
+    )
+    edges_df = spark.createDataFrame(
+        [
+            # Tier 4 (0.70) -> steward APPROVE forces merge
+            ("la_safeguarding:LA-1", "police_cad:CAD-1", 0.70),
+            # Tier 2 (0.90) -> steward REJECT blocks merge
+            ("la_safeguarding:LA-2", "police_cad:CAD-2", 0.90),
+            # No decision -> auto-merges normally
+            ("nhs_111:NHS-3", "police_cad:CAD-3", 0.95),
+        ],
+        schema=EDGE_SCHEMA,
+    )
+    decisions_df = spark.createDataFrame(
+        [
+            ("la_safeguarding:LA-1", "police_cad:CAD-1", "APPROVE"),
+            ("la_safeguarding:LA-2", "police_cad:CAD-2", "REJECT"),
+        ],
+        schema=decision_schema,
+    )
+
+    resolved_edges = apply_steward_decisions(
+        edges_df, decisions_df, min_confidence=0.80
+    )
+    statuses = {
+        (r["mention_id_a"], r["mention_id_b"]): r["merge_status"]
+        for r in resolved_edges.collect()
+    }
+    assert "decision" not in resolved_edges.columns
+    assert statuses[("la_safeguarding:LA-1", "police_cad:CAD-1")] == "STEWARD_APPROVED"
+    assert statuses[("la_safeguarding:LA-2", "police_cad:CAD-2")] == "STEWARD_REJECTED"
+    assert statuses[("nhs_111:NHS-3", "police_cad:CAD-3")] == "AUTO_MERGED"
+
+    links = {
+        r["mention_id"]: r["person_id"]
+        for r in resolve_connected_components(mentions_df, resolved_edges).collect()
+    }
+    assert links["la_safeguarding:LA-1"] == links["police_cad:CAD-1"]
+    assert links["la_safeguarding:LA-2"] != links["police_cad:CAD-2"]
+    assert links["nhs_111:NHS-3"] == links["police_cad:CAD-3"]

@@ -184,17 +184,22 @@ def get_review_queue(
             to_jsonb(ma) AS mention_a,
             to_jsonb(mb) AS mention_b
         FROM serving.entity_match_edges e
-        INNER JOIN serving.person_mentions ma 
-        ON ma.mention_id = e.mention_id_a
+        INNER JOIN serving.person_mentions ma
+            ON ma.mention_id = e.mention_id_a
         INNER JOIN serving.person_mentions mb
-        ON mb.mention_id = e.mention_id_b
+            ON mb.mention_id = e.mention_id_b
+        INNER JOIN serving.person_link_map la
+            ON la.mention_id = e.mention_id_a
+        INNER JOIN serving.person_link_map lb
+            ON lb.mention_id = e.mention_id_b
         WHERE e.merge_status = 'NEEDS_REVIEW'
-        AND NOT EXISTS (
-            SELECT 1
-            FROM ops.steward_edge_decisions d
-            WHERE d.mention_id_a = e.mention_id_a
-            AND d.mention_id_b = e.mention_id_b
-        )
+          AND la.person_id <> lb.person_id
+          AND NOT EXISTS (
+              SELECT 1
+              FROM ops.steward_edge_decisions d
+              WHERE d.mention_id_a = e.mention_id_a
+                AND d.mention_id_b = e.mention_id_b
+          )
         ORDER BY e.confidence_score DESC, e.mention_id_a, e.mention_id_b
         LIMIT {} OFFSET {}
         """
