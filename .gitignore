@@ -58,4 +58,7 @@ Thumbs.db
 .vscode/
 .idea/
 
-
+ui/node_modules/
+ui/dist/
+ui/.env.local
+ui/ui_snapshot.txt

@@ -5,9 +5,10 @@ type Props = {
   person: PersonDetail | null;
   loading: boolean;
   error: string | null;
+  onReviewPerson?: (mentionIds: string[]) => void;
 };
 
-const PersonDossier = ({ person, loading, error }: Props) => {
+const PersonDossier = ({ person, loading, error, onReviewPerson }: Props) => {
   if (loading) {
     return (
       <div className="rounded-md border border-gray-300 bg-gray-100 p-6 text-sm text-gray-600">
@@ -35,6 +36,21 @@ const PersonDossier = ({ person, loading, error }: Props) => {
 
   return (
     <div className="flex flex-col gap-4">
+      {person.has_pending_review && onReviewPerson && (
+        <div className="flex items-center justify-between gap-3 rounded-md border border-amber-300 bg-amber-50 px-4 py-3">
+          <div className="text-xs text-amber-900">
+            <span className="font-semibold">Pending ER Review:</span> This profile has an unverified
+            Tier 4 candidate match.
+          </div>
+          <button
+            type="button"
+            onClick={() => onReviewPerson(person.mentions.map((m) => m.mention_id))}
+            className="shrink-0 rounded bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700 cursor-pointer"
+          >
+            Review Match →
+          </button>
+        </div>
+      )}
       {/* Golden Profile Header */}
       <section className="rounded-md border border-gray-300 bg-white p-5">
         <div className="flex items-start justify-between gap-4">

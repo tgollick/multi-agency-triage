@@ -1,61 +1,53 @@
-# Day 1 Data Profiling Observations
+# Build Observations & Engineering Log
 
-### CAD
+Running notes from building the multi-agency triage platform end-to-end—covering the data quirks in the day 1 drop, architecture trade-offs, and the actual bugs that bit me at each phase.
 
-* **`subject_dob`:** formatting is mixed throughout, need some kind of normalisation to allow checks between data sources
+---
 
-* **`subject_name`:** needs some whitespace removal as some entries contain whitespace
+## Phase 1 — Bronze & Silver Ingestion
 
-* **`call_recievied_at`:** again a mix of formatting throughout, some with timezone awareness, some timezone naive, some with just simply completely different formatting without the consideration of timezone aware/naive, needs normalisation
+### Data Quirks Spotted in Day 1 Feeds
+* **NHS 111 (`nhs_111_triage_20261213.jsonl`):** Mix of valid JSONL records and malformed/corrupt lines. Also had a type mismatch later on with `current_medications` that needed flattening cleanly for Postgres serving.
+* **LA Safeguarding (`la_safeguarding_20261213.csv`):** Contains vendor footer junk and truncated rows that would silently break naive CSV loads if not quarantined.
+* **Police CAD (`police_cad_20261213.csv`):** Multiple updates per `cad_ref`, so Silver has to deduplicate on primary key while tracking revision counts rather than blindly dropping history.
 
-* **`location_text`:** sometimes represents a address, sometimes contains additional context relating to the incident, e.g. Car Park Level 2, Harbour Way. Need to think of some way to normalise to allow comparison between location to be made (maybe fallback on postcode then gather detail from location_text is formatting is correct)
+### Issues & Fixes
+* **Quarantine vs. silent drops:** Set up Bronze to split valid and corrupt rows with strict row conservation and a circuit breaker (trips if corruption exceeds the 3:1 ratio).
+* **Cleaning primitives:** Standardised names, postcodes, phones, and blank-to-null handling in `pipelines/cleaning.py` early so every downstream Silver transform and ER rule works off consistent normalised columns.
+* **Auditability:** Added `_dq_flags` and `SilverAudit` summaries across all three sources so any weird row counts are obvious immediately.
 
-* **`postcode`:** again formatting differs throughout, some with spaces inbetween, some lower, some upper case, needs normalising
+---
 
-* **`contact_phone`:** again formatting differs, sometimes there is a space in the middle of the phone number sometimes just a value with no space. normalising needed.
+## Phase 2 — Entity Resolution & Gold Layer
 
-* **null audit findings:** showing 2 records with no `location_text`, `postcode`, `cad_priority`, `intel_marker`, `incident_category`, `cad_status` and `cad_notes`, alongside 1 record/s with no `call_received_at`, `updated_at`, `caller_type`, `subject_name`, these are most likely corrupted records and would either need to be updated or remove from the data/ignored
+### Observations
+* **Day 1 baseline numbers:** 464 total person mentions resolve down to 170 unique people (96 multi-mention clusters, 74 singletons, 89 multi-agency people) across 733 candidate edges (714 auto-merged, 19 sent to Tier 4 review).
+* **Survivorship rules:** Different fields need different rules—authoritative-first (`NHS > LA > Police`) for identifiers like NHS number and DOB, but recency-first for contact details like postcode and phone.
 
-* **enum validation checks:** formatting needs sorting again for `cad_priority`, some inputs with uppercase, some lower, some with invalid inputs such as `high`, `NULL` and a postcode which was clearly user error on input
+### Issues & Fixes
+* **Connected components in Spark:** Took a while to wrap my head around doing connected components cleanly in PySpark without collecting the whole graph into local driver memory. Ended up using iterative label propagation with `localCheckpoint(eager=True)` and a convergence check (`changed == 0`).
+* **Shared `uv` environment:** Initially had separate environments/configs across folders (`pipelines/.python-version`, etc.). Unified everything into a single root `pyproject.toml` with `default-groups = ["pipelines", "api", "dev"]` so `uv run` stops pruning packages between commands.
+* **Governance single source of truth:** Pulled `FIELD_MARKINGS`, `ROLE_MARKINGS`, and redaction helpers into `shared/governance.py` so both Gold CLI views and the FastAPI layer enforce the exact same rules.
 
-### LA Safeguarding
+---
 
-* **`alert_created_date`:** inconsitency with formatting again, rows I have seen are all timezone naive but have different formatting so need normalising
+## Phase 3 — Postgres Serving, Governed FastAPI & Closed-Loop ER
 
-* **`last_reviewed_date`:** again same issue as abovce, all timezone naive but formatting differs throughout records
+### Issues & Fixes
+* **Closing the stewardship loop:** Writing decisions to `ops.steward_edge_decisions` hid pairs from `/review-queue`, but `entity_resolution.py` was still only clustering on `confidence_score >= min_confidence`. Wired `load_steward_decisions` + `apply_steward_decisions` into ER so `APPROVE` promotes to `STEWARD_APPROVED` and `REJECT` blocks merges with `STEWARD_REJECTED`.
+* **Pyright + `psycopg` v3 `row_factory=dict_row`:** `psycopg.connect(..., row_factory=dict_row)` threw a `reportArgumentType` error because `connect` defaults to `Connection[TupleRow]`. Fixed it in `entity_resolution.py` by dropping `dict_row` (Spark `createDataFrame` takes tuples natively with an explicit `StructType`), and in `tests/test_api.py` by yielding `conn.cursor(row_factory=dict_row)` typed as `psycopg.Cursor[DictRow]`.
+* **`pyarrow.StructType` auto-import trap:** LSP auto-imported `StructType` from `pyarrow` instead of `pyspark.sql.types`, which blew up at import time with `TypeError: __init__() takes exactly 0 positional arguments (1 given)`. Swapped to `pyspark.sql.types`.
+* **Optional `database_url` in ER:** Passing `os.environ.get("DATABASE_URL")` directly into `run_entity_resolution` failed type-checking and coupled unit tests to Postgres. Made `database_url: str | None = None` so `make test-pipelines` runs offline while `make resolve` picks up `.env` automatically via `UV_ENV_FILE := .env`.
+* **Transitive `NEEDS_REVIEW` bug (Sophie O'Connor catch):** Smoke-testing an approval on `(LA-SG-5009, CAD-202612-104318)` successfully merged her 3 mentions into `PER-d1b632bb7a87` and bumped her risk score from `LOW`/`MEDIUM` to `HIGH (45)`—but `has_pending_review` stayed `true`. Turned out `LA-SG-5009` also had a second Tier 4 edge to `CAD-202612-104390`, which was already pulled into the same cluster transitively. Fixed both `pipelines/gold.py` (`build_person_profiles`) and `api/main.py` (`get_review_queue`) to join `person_link_map` on both endpoints and ignore `NEEDS_REVIEW` edges where `person_id_a == person_id_b` (keeping the raw edge intact in case a decision is ever reversed).
 
-* **`dob`:** formatting differs again, needs normalising
+---
 
-* **`full_name`:** formatting also differs, some have `LASTNAME, Firstname` with some records simply being `Firstname Lastname`, needs normalising so we know what the correct firstname and lastname is for checks between other data sources
+## Phase 4 — Operational Frontend (`ui/`) & Final Cleanup
 
-* **`nhs_no`:** formatting also differs, some with spaces inbetween, some with just the value and no spaces
-
-* **`alert_level`:** seems to be different values passed in with different formatting some such as `STATUTORY_ADULT` and some with values such as `Vulnerable adult`, one normalised standard should be used with fixed values that can appear rather than whatever the user inputs, provides normalisation throughout this field
-
-* **`home_postcode`:** same issue as the previous data source, some all capitals with no space, some all lowercase with space, needs normalising for comparison checks later down the line
-
-* **null audit findings:** 1 record without a `full_name` and 2 records without a `dob`, `home_postcode`, `alert_level`, `risk_category`, `lead_social_worker`, `restricted_flag`, `active_flag` and `case_notes`. again these are most likely corrupt rows/record and would need to either be ignore or updated to provide useful data/re-complete the record/s
-
-* **enum validation checks:** `restricted_flag` contains more than the `'Y'` and `'N'`. Values such as `true` and `FALSE` exist which need normalising to `Y` and `N` and there are two entries with `NULL`
-
-### NHS
-
-* **`patient.nhs_number`:** formatting issue again as mentioned above, some with spaces so without, need to strip whitespace and normalise
-
-* **`triage_timestamp`:** can see from the 5 rows I can see that there are some values in different formats, some with timezone aware and some with timezone naive
-
-* **`patient.postcode`:** can see extra spaces in the middle of the postcode, ideally need to strip whitespace and normalise data in line with other formatting changes in other data sources for comparisons later down the line
-
-* **`patient.nhs_number`:** some rows with `NULL` which as far as I can tell from the vendor data dictionary shouldn't be the case, these will need input of the values unless a comparison can be made and we have it in another data source potentially
-
-* **null audit findings:** 79 records without a `preferred_response_guidance` or `crisis_team_phone` which limits the ability to chose the correct response for the police. 63 records without a middle name which could make entity resolution harder between data sources that do contain a middle name and 6 records without an `nhs_number` which as mentioned earlier is a given and should not be null, needs resolving
-
-* **enum validation checks:** `acuity_band` contains more than the valid `RED`, `AMBER` and `GREEN` values. Lower case values of `RED`, `AMBER` and `GREEN` are found and 3 columns are just simply `NULL`
-
-## Cross-Cutting Findings
-
-* **Duplicate Primary Key Checks:** Lots of duplicate primary keys found throughout all data sources, need a way to provide some form of entity resolution to combine records.
-
-* Overall with many of the fields we will look to use to merge records and have some form of entity resolution we will need to transform these fields to create a standard representation to ensure that merges and combining records from different sources is valid.
-
-* Records with null values that are invalid should look to be either silently ignored or marked as corrupt so that when a user access that record they can see a notification and look to verify/add info where needed to fix the record.
+### Issues & Fixes
+* **CORS preflight:** Added `CORSMiddleware` to `api/main.py` explicitly allowing `X-Actor-Id` and `X-Actor-Role` so browser `OPTIONS` preflights don't get blocked.
+* **40-column table overload:** First prototype dumped every key of `TriagePerson` into one wide table, which was unreadable. Refactored into a master–detail split: compact 4-column triage queue on the left, pinned 3-agency dossier on the right with `LOCKED · <MARKING>` pills, plus clickable risk tier and risk factor filters.
+* **`apiFetch` path & filter edge cases:** Fixed a double-slash fallback (`//triage`) when no query params were set and switched `if (filters.offset)` to `!== undefined` so `offset=0` isn't skipped.
+* **`index.html` entry point:** Vite starter template still pointed at `/src/main.jsx` while the app used `/src/main.tsx`—fixed before running `npm run build`.
+* **Makefile `.PHONY` collision:** Adding a `ui:` target without putting `ui` in `.PHONY` caused `make ui` to think the `ui/` directory was "up to date" instead of running Vite. Added `refresh`, `ui`, and `ui-check` to `.PHONY`.
+* **Git leak check:** Caught `ui/ui_snapshot.txt` still tracked in Git even after adding it to `.gitignore`, plus leftover Vite starter assets and old `pipelines/.pytest_cache` / `.ruff_cache` folders. Cleaned all of them out before the final green check (`ruff` clean, 46/46 `pytest` passing, `oxlint` 0 errors, `tsc -b` + Vite build passing).

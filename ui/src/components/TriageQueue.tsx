@@ -17,9 +17,17 @@ type Props = {
   rows: TriagePerson[];
   selectedPersonId: string | null;
   onSelect: (personId: string) => void;
+  activeRiskFactor?: string;
+  onSelectRiskFactor?: (factor: string) => void;
 };
 
-const TriageQueue = ({ rows, selectedPersonId, onSelect }: Props) => {
+const TriageQueue = ({
+  rows,
+  selectedPersonId,
+  onSelect,
+  activeRiskFactor,
+  onSelectRiskFactor,
+}: Props) => {
   if (rows.length === 0) {
     return (
       <div className="rounded-md bg-gray-100 p-8 text-center text-gray-600">
@@ -110,14 +118,26 @@ const TriageQueue = ({ rows, selectedPersonId, onSelect }: Props) => {
                         Pending ER Review
                       </span>
                     )}
-                    {person.risk_factors.slice(0, 2).map((factor) => (
-                      <span
-                        key={factor}
-                        className="rounded bg-gray-100 px-2 py-0.5 text-xs text-gray-700 border border-gray-300"
-                      >
-                        {factor.replaceAll("_", " ")}
-                      </span>
-                    ))}
+                    {person.risk_factors.slice(0, 2).map((factor) => {
+                      const isActive = activeRiskFactor === factor;
+                      return (
+                        <button
+                          key={factor}
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onSelectRiskFactor?.(factor);
+                          }}
+                          className={`rounded px-2 py-0.5 text-xs border cursor-pointer transition-colors ${
+                            isActive
+                              ? "bg-blue-600 text-white border-blue-600"
+                              : "bg-gray-100 text-gray-700 border-gray-300 hover:bg-gray-200"
+                          }`}
+                        >
+                          {factor.replaceAll("_", " ")}
+                        </button>
+                      );
+                    })}
                     {person.risk_factors.length > 2 && (
                       <span className="text-xs text-gray-500 self-center">
                         +{person.risk_factors.length - 2} more

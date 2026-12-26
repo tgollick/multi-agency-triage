@@ -1,4 +1,4 @@
-.PHONY: up db-init bronze silver resolve gold pipeline serve api view-triage inspect-quarantine test-pipelines test-api test
+.PHONY: up db-init bronze silver resolve gold pipeline serve api view-triage inspect-quarantine test-pipelines test-api test refresh ui ui-check
 
 BATCH_ID ?= 20261213
 ROLE ?= MASH_COORDINATOR
@@ -62,3 +62,11 @@ test-api:
 
 test:
 	uv run pytest tests -v
+
+refresh: resolve gold serve
+
+ui:
+	cd ui && npm run dev
+
+ui-check:
+	cd ui && npm run lint && npm run build

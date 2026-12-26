@@ -7,7 +7,7 @@ import type {
   TriagePerson,
 } from "../types/api";
 
-const API_BASE_URL = "http://127.0.0.1:8000";
+const API_BASE_URL: string = import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000";
 
 export interface TriageFilters {
   riskTier?: string;
@@ -60,7 +60,8 @@ export async function apiFetch<T>(path: string, actor: Actor, init: RequestInit 
     headers.set("Content-Type", "application/json");
   }
 
-  const res = await fetch(`${API_BASE_URL}/${path}`, {
+  const normalizedPath = path.startsWith("/") ? path.slice(1) : path;
+  const res = await fetch(`${API_BASE_URL}/${normalizedPath}`, {
     ...init,
     headers,
   });
@@ -74,20 +75,11 @@ export async function apiFetch<T>(path: string, actor: Actor, init: RequestInit 
   }
 
   const text = await res.text();
-
-  let data: any;
-
   try {
-    data = text ? JSON.parse(text) : null;
+    return (text ? JSON.parse(text) : null) as T;
   } catch {
     throw new ApiError(res.status, `Invalid JSON response: ${text.slice(0, 200)}`);
   }
-
-  if (!res.ok) {
-    throw new ApiError(res.status, "API request failed");
-  }
-
-  return data;
 }
 
 export function getTriage(
@@ -99,12 +91,12 @@ export function getTriage(
 
   if (filters.riskTier) params.set("risk_tier", filters.riskTier);
   if (filters.riskFactor) params.set("risk_factor", filters.riskFactor);
-  if (filters.offset) params.set("offset", String(filters.offset));
-  if (filters.limit) params.set("limit", String(filters.limit));
+  if (filters.offset !== undefined) params.set("offset", String(filters.offset));
+  if (filters.limit !== undefined) params.set("limit", String(filters.limit));
 
   const qs = params.toString();
 
-  return apiFetch(qs ? `triage?${qs}` : "/triage", actor, { signal });
+  return apiFetch(qs ? `triage?${qs}` : "triage", actor, { signal });
 }
 
 export function getPerson(
