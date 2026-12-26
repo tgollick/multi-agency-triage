@@ -1,0 +1,552 @@
+
+===== ./index.html =====
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>My App</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>
+
+===== ./package.json =====
+{
+  "name": "ui",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "lint": "oxlint",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tailwindcss": "^4.3.5"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "oxlint": "^1.98.0",
+    "typescript": "~7.1.2",
+    "vite": "^8.4.5"
+  }
+}
+
+===== ./src/App.css =====
+@import "tailwindcss";
+
+===== ./src/App.tsx =====
+import { useEffect, useState } from "react";
+import Header from "./Header.tsx";
+import MainContent from "./MainContent.tsx";
+import { ApiError, getTriage } from "./lib/api.ts";
+import type { Actor, RowData } from "./types/api.ts";
+
+const App = () => {
+  const [error, setError] = useState<ApiError | null>(null);
+  const [loading, setLoading] = useState<boolean>(false);
+  const [rows, setRows] = useState<RowData[]>([]);
+  const [actor, setActor] = useState<Actor | null>({
+    actorId: "nhs94vx2",
+    role: "NHS_CLINICIAN",
+  });
+  const [offset, setOffset] = useState<number>(0);
+  const [limit, setLimit] = useState<number>(10);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoading(true);
+    setError(null);
+
+    getTriage(actor, { limit: limit, offset: offset }, controller.signal)
+      .then(setRows)
+      .catch((err: unknown) => {
+        if (err instanceof DOMException && err.name === "AbortError") return;
+
+        console.error("Triage request failed:", err);
+
+        setError(err instanceof ApiError ? err : new ApiError(0, String(err)));
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+
+    return () => controller.abort();
+  }, [actor, offset]);
+
+  return (
+    <div className="w-full">
+      <Header setActor={setActor} />
+
+      {loading && <p>Loading...</p>}
+
+      {error && <p>{error.message}</p>}
+
+      {!loading && !error && (
+        <MainContent
+          rows={rows}
+          offset={offset}
+          limit={limit}
+          setOffset={setOffset}
+          setLimit={setLimit}
+        />
+      )}
+    </div>
+  );
+};
+
+export default App;
+
+===== ./src/components/Pagination.tsx =====
+type Props = {
+  offset: number;
+  limit: number;
+  setOffset: React.Dispatch<React.SetStateAction<number>>;
+  setLimit: React.Dispatch<React.SetStateAction<number>>;
+};
+
+const Pagination = ({ offset, limit, setOffset }: Props) => {
+  const currentPage = Math.floor(offset / limit) + 1;
+
+  const pages = Array.from({ length: 10 }, (_, i) => currentPage + i);
+
+  const handlePageChange = (page: number) => {
+    setOffset((page - 1) * limit);
+  };
+
+  return (
+    <div className="flex items-center gap-2">
+      <button disabled={currentPage === 1} onClick={() => handlePageChange(currentPage - 1)}>
+        Previous
+      </button>
+
+      {pages.map((page) => (
+        <button
+          key={page}
+          onClick={() => handlePageChange(page)}
+          className={`px-3 py-2 rounded-md ${
+            page === currentPage ? "bg-blue-600 text-white" : "bg-gray-200 hover:bg-gray-300"
+          }`}
+        >
+          {page}
+        </button>
+      ))}
+
+      <button onClick={() => handlePageChange(currentPage + 10)}>Next</button>
+    </div>
+  );
+};
+
+export default Pagination;
+
+===== ./src/components/Table.tsx =====
+type TableProps<T> = {
+  rows: T[];
+};
+
+export const Table = <T extends object>({ rows }: TableProps<T>) => {
+  if (rows.length === 0) {
+    return <p>No data available.</p>;
+  }
+
+  const columns = Object.keys(rows[0]);
+
+  return (
+    <div className="w-full overflow-x-auto bg-gray-100 rounded-md">
+      <table className="w-full">
+        <thead>
+          <tr className="text-left">
+            {columns.map((column) => (
+              <th key={column} className="px-4 py-2 bg-gray-300">
+                {column}
+              </th>
+            ))}
+          </tr>
+        </thead>
+
+        <tbody>
+          {rows.map((row, index) => (
+            <tr key={index}>
+              {columns.map((column) => (
+                <td key={column} className="px-4 py-2 border-solid border-gray-300 border-1">
+                  {String(row[column as keyof T] ?? "")}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+};
+
+export default Table;
+
+===== ./src/Header.tsx =====
+import type { Actor } from "./types/api";
+
+const actorRecord: Record<string, Actor> = {
+  nhs: {
+    actorId: "nhs94vx2",
+    role: "NHS_CLINICIAN",
+  },
+  mash: {
+    actorId: "mash8348cx",
+    role: "MASH_COORDINATOR",
+  },
+  policeCad: {
+    actorId: "pcad15934mc",
+    role: "POLICE_DISPATCHER",
+  },
+};
+
+type Props = {
+  setActor: React.Dispatch<React.SetStateAction<Actor | null>>;
+};
+
+const Header = (props: Props) => {
+  return (
+    <header className="w-full px-10 py-6 justify-between items-center h-fit flex flex-row text-white bg-blue-500">
+      <h1 className="text-lg">Multi Agency Triage System</h1>
+      <div className="flex flex-row gap-3 items-center">
+        <label>Actor Selected:</label>
+        <select
+          name="currentActor"
+          className="bg-gray-50 text-black p-1"
+          onChange={(e) => props.setActor(actorRecord[e.target.value])}
+        >
+          <option value="nhs">NHS Clinician</option>
+          <option value="policeCad">Police Dispatch</option>
+          <option value="mash">Mash Coordinator</option>
+        </select>
+      </div>
+    </header>
+  );
+};
+
+export default Header;
+
+===== ./src/index.css =====
+@import "tailwindcss";
+
+
+===== ./src/lib/api.ts =====
+import type {
+  Actor,
+  PersonDetail,
+  ReviewQueueItem,
+  StewardDecisionRequest,
+  StewardDecisionResponse,
+  TriagePerson,
+} from "../types/api";
+
+const API_BASE_URL = "http://127.0.0.1:8000";
+
+export interface TriageFilters {
+  riskTier?: string;
+  riskFactor?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly detail: string;
+
+  constructor(status: number, detail: string) {
+    super(`API ${status}: ${detail}`);
+    this.name = "ApiError";
+    this.status = status;
+    this.detail = detail;
+  }
+}
+
+async function extractErrorDetails(res: Response): Promise<string> {
+  try {
+    const data: unknown = await res.json();
+
+    if (typeof data === "object" && data != null && "detail" in data) {
+      const { detail } = data as { detail: unknown };
+
+      if (typeof detail === "string") return detail;
+
+      if (Array.isArray(detail)) {
+        return detail
+          .map((item) =>
+            typeof item === "object" && item !== null && "msg" in item
+              ? String((item as { msg: unknown }).msg)
+              : JSON.stringify(item),
+          )
+          .join("; ");
+      }
+    }
+  } catch {}
+  return res.statusText || "Request failed";
+}
+
+export async function apiFetch<T>(path: string, actor: Actor, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers);
+  headers.set("X-Actor-Id", actor.actorId);
+  headers.set("X-Actor-Role", actor.role);
+
+  if (init.body !== undefined && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+
+  const res = await fetch(`${API_BASE_URL}/${path}`, {
+    ...init,
+    headers,
+  });
+
+  if (!res.ok) {
+    throw new ApiError(res.status, await extractErrorDetails(res));
+  }
+
+  if (res.status === 204) {
+    return undefined as T;
+  }
+
+  const text = await res.text();
+
+  let data: any;
+
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    throw new ApiError(res.status, `Invalid JSON response: ${text.slice(0, 200)}`);
+  }
+
+  if (!res.ok) {
+    throw new ApiError(res.status, "API request failed");
+  }
+
+  return data;
+}
+
+export function getTriage(
+  actor: Actor,
+  filters: TriageFilters = {},
+  signal?: AbortSignal,
+): Promise<TriagePerson[]> {
+  const params = new URLSearchParams();
+
+  if (filters.riskTier) params.set("risk_tier", filters.riskTier);
+  if (filters.riskFactor) params.set("risk_factor", filters.riskFactor);
+  if (filters.offset) params.set("offset", String(filters.offset));
+  if (filters.limit) params.set("limit", String(filters.limit));
+
+  const qs = params.toString();
+
+  return apiFetch(qs ? `triage?${qs}` : "/triage", actor, { signal });
+}
+
+export function getPerson(
+  actor: Actor,
+  personId: string,
+  signal?: AbortSignal,
+): Promise<PersonDetail> {
+  return apiFetch(`people/${encodeURIComponent(personId)}`, actor, { signal });
+}
+
+export function getReviewQueue(
+  actor: Actor,
+  { limit = 50, offset = 0 } = {},
+  signal?: AbortSignal,
+): Promise<ReviewQueueItem[]> {
+  const params = new URLSearchParams({
+    limit: String(limit),
+    offset: String(offset),
+  });
+
+  return apiFetch<ReviewQueueItem[]>(`review-queue?${params.toString()}`, actor, { signal });
+}
+
+export function submitReviewDecision(
+  actor: Actor,
+  payload: StewardDecisionRequest,
+): Promise<StewardDecisionResponse> {
+  return apiFetch("review-queue/decisions", actor, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+===== ./src/lib/governance.ts =====
+export function isRedacted(value: string | null): value is string {
+  return value !== null && value.startsWith("REDACTED: ");
+}
+
+===== ./src/MainContent.tsx =====
+import Pagination from "./components/Pagination";
+import Table from "./components/Table";
+import type { RowData } from "./types/api";
+
+type Props = {
+  rows: RowData[];
+  offset: number;
+  limit: number;
+  setOffset: React.Dispatch<React.SetStateAction<number>>;
+  setLimit: React.Dispatch<React.SetStateAction<number>>;
+};
+
+const MainContent = ({ rows, offset, limit, setOffset, setLimit }: Props) => {
+  return (
+    <div className="flex flex-col w-screen h-fit gap-6 items-center p-10">
+      <Table rows={rows} />
+      <Pagination offset={offset} limit={limit} setOffset={setOffset} setLimit={setLimit} />
+    </div>
+  );
+};
+
+export default MainContent;
+
+===== ./src/main.tsx =====
+import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
+import App from "./App.tsx";
+import "./index.css";
+
+createRoot(document.getElementById("root")!).render(
+  <StrictMode>
+    <App />
+  </StrictMode>,
+);
+
+===== ./src/types/api.ts =====
+export type DecisionType = "APPROVE" | "REJECT";
+
+export type RowData = ReviewQueueItem | TriagePerson;
+
+export type ActorRole =
+  | "MASH_COORDINATOR"
+  | "POLICE_DISPATCHER"
+  | "NHS_CLINICIAN"
+  | "LA_SOCIAL_WORKER";
+
+export interface Actor {
+  actorId: string;
+  role: ActorRole;
+}
+
+export type RiskTier = "CRITICAL" | "HIGH" | "MEDIUM" | "LOW";
+
+export interface HealthResponse {
+  status: string;
+}
+
+export interface MentionSummary {
+  mention_id: string;
+  source_system: string;
+  source_record_id: string;
+  nhs_number: string | null;
+  given_name: string | null;
+  family_name: string | null;
+  full_name_norm: string | null;
+  dob: string | null; // ISO date (YYYY-MM-DD)
+  postcode: string | null;
+  phone: string | null;
+}
+
+export interface TriagePerson {
+  // Canonical profile fields
+  person_id: string;
+  nhs_number: string | null;
+  dob: string | null; // ISO date (YYYY-MM-DD)
+  given_name: string | null;
+  family_name: string | null;
+  full_name_norm: string | null;
+  postcode: string | null;
+  phone: string | null;
+  mention_count: number;
+  agencies_involved: string[];
+  agency_count: number;
+  last_seen_at: string | null; // ISO datetime
+  max_match_confidence: number | null;
+  has_pending_review: boolean;
+
+  // Police CAD rollup
+  cad_incident_count: number;
+  open_cad_count: number;
+  immediate_cad_count: number;
+  has_officer_safety_warning: boolean;
+  latest_cad_priority: string | null;
+  latest_cad_status: string | null;
+  latest_cad_category: string | null;
+  latest_cad_notes: string | null;
+
+  // NHS 111 rollup
+  nhs_encounter_count: number;
+  highest_acuity_band: string | null;
+  has_active_care_plan: boolean;
+  latest_response_guidance: string | null;
+  crisis_team_phone: string | null;
+  latest_diagnosis_summary: string | null;
+  current_medications: string | null;
+  nhs_markings: string[];
+
+  // LA Safeguarding rollup
+  la_case_count: number;
+  has_active_safeguarding: boolean;
+  highest_alert_level: string | null;
+  risk_categories: string[];
+  is_la_restricted: boolean;
+  lead_social_worker: string | null;
+  latest_la_case_notes: string | null;
+
+  // Explainable risk scoring & CBAC governance
+  risk_score: number;
+  risk_factors: string[];
+  required_markings: string[];
+  risk_tier: RiskTier;
+}
+
+export interface PersonDetail extends TriagePerson {
+  mentions: MentionSummary[];
+}
+
+export interface ReviewQueueItem {
+  mention_id_a: string;
+  mention_id_b: string;
+  match_rule: string;
+  confidence_score: number;
+  matched_rules: string[];
+  merge_status: string;
+  mention_a: MentionSummary;
+  mention_b: MentionSummary;
+}
+
+export interface StewardDecisionResponse {
+  mention_id_a: string;
+  mention_id_b: string;
+  decision: DecisionType;
+  rationale: string;
+  decided_by: string;
+  decided_role: string;
+  decided_at: string; // ISO datetime
+}
+
+export interface StewardDecisionRequest {
+  mention_id_a: string;
+  mention_id_b: string;
+  rationale: string;
+  decision: DecisionType;
+}
+
+===== ./vite.config.ts =====
+import react from "@vitejs/plugin-react";
+import { defineConfig } from "vite";
+import tailwindcss from "@tailwindcss/vite";
+
+export default defineConfig({
+  plugins: [react(), tailwindcss()],
+});

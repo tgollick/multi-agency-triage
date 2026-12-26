@@ -1,5 +1,7 @@
 export type DecisionType = "APPROVE" | "REJECT";
 
+export type RowData = ReviewQueueItem | TriagePerson;
+
 export type ActorRole =
   | "MASH_COORDINATOR"
   | "POLICE_DISPATCHER"

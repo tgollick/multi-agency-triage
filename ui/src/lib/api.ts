@@ -7,7 +7,7 @@ import type {
   TriagePerson,
 } from "../types/api";
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://127.0.0.1:8000";
+const API_BASE_URL = "http://127.0.0.1:8000";
 
 export interface TriageFilters {
   riskTier?: string;
@@ -73,7 +73,21 @@ export async function apiFetch<T>(path: string, actor: Actor, init: RequestInit 
     return undefined as T;
   }
 
-  return (await res.json()) as T;
+  const text = await res.text();
+
+  let data: any;
+
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    throw new ApiError(res.status, `Invalid JSON response: ${text.slice(0, 200)}`);
+  }
+
+  if (!res.ok) {
+    throw new ApiError(res.status, "API request failed");
+  }
+
+  return data;
 }
 
 export function getTriage(
@@ -90,7 +104,7 @@ export function getTriage(
 
   const qs = params.toString();
 
-  return apiFetch(qs ? `/triage?${qs}` : "/triage", actor, { signal });
+  return apiFetch(qs ? `triage?${qs}` : "/triage", actor, { signal });
 }
 
 export function getPerson(
@@ -98,7 +112,7 @@ export function getPerson(
   personId: string,
   signal?: AbortSignal,
 ): Promise<PersonDetail> {
-  return apiFetch(`/people/${encodeURIComponent(personId)}`, actor, { signal });
+  return apiFetch(`people/${encodeURIComponent(personId)}`, actor, { signal });
 }
 
 export function getReviewQueue(
@@ -111,7 +125,7 @@ export function getReviewQueue(
     offset: String(offset),
   });
 
-  return apiFetch<ReviewQueueItem[]>(`/review-queue?${params.toString()}`, actor, { signal });
+  return apiFetch<ReviewQueueItem[]>(`review-queue?${params.toString()}`, actor, { signal });
 }
 
 export function submitReviewDecision(
