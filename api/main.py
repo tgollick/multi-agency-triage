@@ -2,8 +2,8 @@ from typing import Annotated, Any
 
 import psycopg
 from fastapi import FastAPI, HTTPException, Query, status
+from fastapi.middleware.cors import CORSMiddleware
 from psycopg import sql
-from starlette.status import HTTP_503_SERVICE_UNAVAILABLE
 
 from api.audit import log_access
 from api.auth import CoordinatorActor, CurrentActor
@@ -20,6 +20,19 @@ from api.models import (
 from shared.governance import redact_record
 
 app = FastAPI(title="Multi-Agency Triage API", lifespan=lifespan)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+    ],
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type", "X-Actor-Id", "X-Actor-Role"],
+)
 
 
 @app.get("/health")

@@ -8,9 +8,9 @@ from pipelines.gold import (
     project_for_role,
     run_gold_layer,
 )
-from shared.governance import ROLE_MARKINGS
 from pipelines.silver import run_silver_layer
 from pipelines.spark import spark_session
+from shared.governance import ROLE_MARKINGS
 
 
 def build_parser() -> argparse.ArgumentParser:

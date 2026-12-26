@@ -10,11 +10,11 @@ from pyspark.sql.types import (
 )
 
 from pipelines.entity_resolution import (
+    apply_steward_decisions,
     extract_person_mentions,
     generate_match_edges,
     resolve_connected_components,
     run_entity_resolution,
-    apply_steward_decisions,
 )
 
 CAD_SCHEMA = StructType(

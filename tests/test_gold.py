@@ -17,10 +17,9 @@ from pipelines.gold import (
     project_for_role,
     run_gold_layer,
 )
-
 from shared.governance import (
-    ROLE_MARKINGS,
     FIELD_MARKINGS,
+    ROLE_MARKINGS,
 )
 
 CAD_SCHEMA = StructType(
