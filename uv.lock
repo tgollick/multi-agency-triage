@@ -228,11 +228,11 @@ default-groups = ["api", "dev", "pipelines"]
 [package.dev-dependencies]
 api = [
     { name = "fastapi" },
+    { name = "httpx" },
     { name = "psycopg", extra = ["binary", "pool"] },
     { name = "uvicorn", extra = ["standard"] },
 ]
 dev = [
-    { name = "httpx" },
     { name = "pytest" },
     { name = "ruff" },
 ]
@@ -247,11 +247,11 @@ pipelines = [
 [package.metadata.requires-dev]
 api = [
     { name = "fastapi" },
+    { name = "httpx", specifier = ">=0.29.0" },
     { name = "psycopg", extras = ["binary", "pool"], specifier = ">=3.3.10" },
     { name = "uvicorn", extras = ["standard"] },
 ]
 dev = [
-    { name = "httpx" },
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "ruff", specifier = ">=0.17.7" },
 ]

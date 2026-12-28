@@ -8,8 +8,16 @@ dependencies = []
 
 [dependency-groups]
 pipelines = ["psycopg[binary]>=3.3.10", "pyarrow>=26.0.1", "pyspark>=4.3.0"]
-api = ["fastapi", "uvicorn[standard]", "psycopg[binary,pool]>=3.3.10"]
-dev = ["pytest>=9.2.0", "ruff>=0.17.7", "httpx"]
+api = [
+    "fastapi",
+    "uvicorn[standard]",
+    "psycopg[binary,pool]>=3.3.10",
+    "httpx>=0.29.0",
+]
+dev = [
+    "pytest>=9.2.0",
+    "ruff>=0.17.7",
+]
 
 [tool.uv]
 # Ensures bare `uv run` keeps all three groups installed instead of pruning unrequested ones

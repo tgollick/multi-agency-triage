@@ -1,7 +1,8 @@
 from datetime import date, datetime
 from typing import Literal, Self
 
-from pydantic import BaseModel, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, field_validator, model_validator
+from pydantic_core.core_schema import ComputedField
 
 DecisionType = Literal["APPROVE", "REJECT"]
 
@@ -125,3 +126,60 @@ class StewardDecisionRequest(BaseModel):
         if self.mention_id_a > self.mention_id_b:
             self.mention_id_a, self.mention_id_b = self.mention_id_b, self.mention_id_a
         return self
+
+
+class BriefingPayload(BaseModel):
+    executive_summary: str
+    key_risk_drivers: list[str]
+    recommended_next_steps: list[str]
+    cited_mention_ids: list[str]
+    redaction_notice: list[str]
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class CopilotSuggestionPayload(BaseModel):
+    recommended_decision: Literal["APPROVE", "REJECT", "UNCERTAIN"]
+    confidence: Literal["HIGH", "MEDIUM", "LOW"]
+    evidence_points: list[str]
+    draft_rationale: str
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class TriageBriefResponse(BriefingPayload):
+    person_id: str
+    actor_role: str
+    model_used: str
+    generated_at: datetime
+
+
+class StewardSuggestionRequest(BaseModel):
+    mention_id_a: str
+    mention_id_b: str
+
+    @field_validator("mention_id_a", "mention_id_b")
+    @classmethod
+    def not_blank(cls, value: str) -> str:
+        clean = value.strip()
+
+        if not clean:
+            raise ValueError("Must not be empty or whitespace")
+
+        return clean
+
+    @model_validator(mode="after")
+    def validate_and_canonicalise_pair(self) -> Self:
+        if self.mention_id_a == self.mention_id_b:
+            raise ValueError("Mention a and Mention b must be different")
+
+        if self.mention_id_a > self.mention_id_b:
+            self.mention_id_a, self.mention_id_b = self.mention_id_b, self.mention_id_a
+        return self
+
+
+class StewardSuggestionResponse(CopilotSuggestionPayload):
+    mention_id_a: str
+    mention_id_b: str
+    model_used: str
+    generated_at: datetime
