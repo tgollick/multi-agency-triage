@@ -2,7 +2,6 @@ from datetime import date, datetime
 from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, field_validator, model_validator
-from pydantic_core.core_schema import ComputedField
 
 DecisionType = Literal["APPROVE", "REJECT"]
 

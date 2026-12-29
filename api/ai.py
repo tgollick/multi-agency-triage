@@ -2,6 +2,8 @@ import os
 from dataclasses import dataclass
 from typing import Any
 
+from api.models import PersonDetail
+
 
 @dataclass(frozen=True)
 class AIConfig:
@@ -24,7 +26,11 @@ def load_ai_settings(
     ai_timeout_seconds: float | None = None,
 ) -> AIConfig:
     env_timeout = os.environ.get("AI_TIMEOUT_SECONDS")
-    float_timeout = float(env_timeout) if env_timeout is not None else None
+
+    if env_timeout is None or float(env_timeout) <= 0:
+        env_timeout = None
+    else:
+        env_timeout = float(env_timeout)
 
     ai_provider = (
         ai_provider if ai_provider is not None else os.environ.get("AI_PROVIDER")
@@ -39,7 +45,7 @@ def load_ai_settings(
     ai_model = ai_model if ai_model is not None else os.environ.get("AI_MODEL")
     ai_api_key = ai_api_key if ai_api_key is not None else os.environ.get("AI_API_KEY")
     ai_timeout_seconds = (
-        ai_timeout_seconds if ai_timeout_seconds is not None else float_timeout
+        ai_timeout_seconds if ai_timeout_seconds is not None else env_timeout
     )
 
     if ai_provider == "openai_compatible":
@@ -77,3 +83,20 @@ class CompletionResult:
     latency_ms: float
     prompt_tokens: int | None
     completion_tokens: int | None
+
+
+def _extract_redacted_markings(person: PersonDetail) -> list[str]:
+    stack = [person.model_dump()]
+    redacted_markings: set[str] = set()
+
+    while len(stack) > 0:
+        current = stack.pop()
+
+        if isinstance(current, dict):
+            stack.extend(current.values())
+        elif isinstance(current, list):
+            stack.extend(current)
+        elif isinstance(current, str) and current.startswith("REDACTED: "):
+            redacted_markings.add(current.removeprefix("REDACTED: "))
+
+    return list(redacted_markings)
