@@ -1,7 +1,11 @@
+import json
 import os
+import time
 from dataclasses import dataclass
 from textwrap import dedent
 from typing import Any
+
+import httpx
 
 from api.models import PersonDetail, ReviewQueueItem
 
@@ -179,3 +183,106 @@ def _build_copilot_prompts(item: ReviewQueueItem) -> tuple[str, str]:
     ).strip()
 
     return system_prompt, user_prompt
+
+
+def _call_openai_compatible(
+    config: AIConfig,
+    system_prompt: str,
+    user_prompt: str,
+    schema_name: str,
+    json_schema: dict[str, Any],
+) -> CompletionResult:
+    # Checking if config is valid
+    if not config.ai_model or not config.ai_api_key or not config.ai_base_url:
+        raise AIServiceError("AI base url, model and api key must be valid")
+
+    # Defining payload and headers for generic openai compatible endpoint
+    headers = {"Authorization": f"Bearer {config.ai_api_key}"}
+    payload = {
+        "model": config.ai_model,
+        "temperature": 0.0,
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_prompt},
+        ],
+        "response_format": {
+            "type": "json_schema",
+            "json_schema": {
+                "name": schema_name,
+                "strict": True,
+                "schema": json_schema,
+            },
+        },
+    }
+
+    # Make request to the AI API endpoint with headers and payload above monitoring latency for response object
+    try:
+        start = time.perf_counter()
+
+        with httpx.Client(timeout=config.ai_timeout_seconds) as client:
+            response = client.post(
+                f"{config.ai_base_url.rstrip('/')}/chat/completions",
+                headers=headers,
+                json=payload,
+            )
+
+        end = time.perf_counter()
+        latency_ms = (end - start) * 1000
+
+        if response.status_code != 200:
+            raise AIServiceError(
+                f"Error with AI API, expected 200, got {response.status_code}: {response.text[:300]}"
+            )
+    except (httpx.TimeoutException, httpx.HTTPError) as exc:
+        raise AIServiceError(f"Error calling {config.ai_model}: {exc}") from exc
+
+    # Extract the body json from the response and confirm of expected type, extracting choices and then the raw_content
+    try:
+        body = response.json()
+    except ValueError as exc:
+        raise AIServiceError("AI API returned a non-JSON response body") from exc
+
+    if not isinstance(body, dict):
+        raise AIServiceError("AI API response body was not a JSON object")
+
+    choices = body.get("choices")
+    if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+        raise AIServiceError("AI API response is missing valid choices")
+
+    message = choices[0].get("message")
+    raw_content = message.get("content") if isinstance(message, dict) else None
+    if not isinstance(raw_content, str) or not raw_content.strip():
+        raise AIServiceError("AI API returned empty message content")
+
+    # Checking the response parses to valid JSON before extracting final completion metrics and returning the object
+    try:
+        parsed_json = json.loads(raw_content)
+    except json.JSONDecodeError as exc:
+        raise AIServiceError(f"Model output was not valid JSON: {exc}") from exc
+
+    if not isinstance(parsed_json, dict):
+        raise AIServiceError("Model JSON output must be an object")
+
+    model_used = body.get("model")
+    if not isinstance(model_used, str) or not model_used.strip():
+        model_used = config.ai_model
+
+    usage = body.get("usage") if isinstance(body.get("usage"), dict) else {}
+    prompt_tokens = (
+        usage.get("prompt_tokens")
+        if isinstance(usage.get("prompt_tokens"), int)
+        else None
+    )
+    completion_tokens = (
+        usage.get("completion_tokens")
+        if isinstance(usage.get("completion_tokens"), int)
+        else None
+    )
+
+    return CompletionResult(
+        raw_json=parsed_json,
+        model_used=model_used,
+        latency_ms=latency_ms,
+        prompt_tokens=prompt_tokens,
+        completion_tokens=completion_tokens,
+    )
