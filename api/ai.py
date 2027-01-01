@@ -3,11 +3,16 @@ import os
 import time
 from dataclasses import dataclass
 from textwrap import dedent
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 
-from api.models import PersonDetail, ReviewQueueItem
+from api.models import (
+    BriefingPayload,
+    CopilotSuggestionPayload,
+    PersonDetail,
+    ReviewQueueItem,
+)
 
 
 @dataclass(frozen=True)
@@ -285,4 +290,182 @@ def _call_openai_compatible(
         latency_ms=latency_ms,
         prompt_tokens=prompt_tokens,
         completion_tokens=completion_tokens,
+    )
+
+
+def _mock_briefing(
+    person: PersonDetail,
+    actor_role: str,
+    redacted_markings: list[str],
+) -> BriefingPayload:
+    display_name = (
+        person.full_name_norm
+        if person.full_name_norm and not person.full_name_norm.startswith("REDACTED: ")
+        else person.person_id
+    )
+
+    cited_mention_ids: list[str] = []
+    seen_ids: set[str] = set()
+    for mention in person.mentions:
+        mention_id = (
+            mention.get("mention_id")
+            if isinstance(mention, dict)
+            else getattr(mention, "mention_id", None)
+        )
+        if isinstance(mention_id, str) and mention_id not in seen_ids:
+            seen_ids.add(mention_id)
+            cited_mention_ids.append(mention_id)
+
+    visibility_note = (
+        f" View is partial for {actor_role} due to withheld markings: {', '.join(redacted_markings)}."
+        if redacted_markings
+        else f" Full profile data is visible to {actor_role}."
+    )
+
+    executive_summary = (
+        f"{display_name} ({person.person_id}) is currently assessed as {person.risk_tier} risk "
+        f"(score {person.risk_score}) across {person.agency_count} linked agency feed(s) "
+        f"and {len(cited_mention_ids)} visible mention(s).{visibility_note}"
+    )
+
+    key_risk_drivers = (
+        [f"Active risk indicator: {factor}" for factor in person.risk_factors]
+        if person.risk_factors
+        else ["No active risk factors recorded within visible agency records."]
+    )
+
+    recommended_next_steps: list[str] = []
+    if str(person.risk_tier).upper() in {"HIGH", "CRITICAL"}:
+        recommended_next_steps.append(
+            "Prioritise immediate multi-agency review and confirm current responder safety markers."
+        )
+    else:
+        recommended_next_steps.append(
+            "Review visible agency timeline for recent status changes before closing triage action."
+        )
+
+    if person.has_pending_review:
+        recommended_next_steps.append(
+            "Escalate pending entity-resolution match in the stewardship queue before relying on merged attributes."
+        )
+
+    if redacted_markings:
+        recommended_next_steps.append(
+            f"Contact a MASH_COORDINATOR to request formal disclosure of withheld {', '.join(redacted_markings)} data if operationally required."
+        )
+
+    recommended_next_steps.append(
+        "Verify latest contact and address details directly against source agency systems."
+    )
+
+    redaction_notice = [
+        f"{marking} fields withheld for role {actor_role}."
+        for marking in redacted_markings
+    ]
+
+    return BriefingPayload(
+        executive_summary=executive_summary,
+        key_risk_drivers=key_risk_drivers,
+        recommended_next_steps=recommended_next_steps,
+        cited_mention_ids=cited_mention_ids,
+        redaction_notice=redaction_notice,
+    )
+
+
+def _read_mention_field(mention: Any, field_name: str) -> str | None:
+    raw = (
+        mention.get(field_name)
+        if isinstance(mention, dict)
+        else getattr(mention, field_name, None)
+    )
+    if raw is None:
+        return None
+    text = str(raw).strip()
+    if not text or text.startswith("REDACTED: "):
+        return None
+    return text
+
+
+def _normalise_for_compare(field_name: str, value: str) -> str:
+    if field_name in {"nhs_number", "postcode", "phone"}:
+        return "".join(value.split()).upper()
+    return " ".join(value.lower().split())
+
+
+def _mock_copilot(item: ReviewQueueItem) -> CopilotSuggestionPayload:
+    fields_to_compare = [
+        ("nhs_number", "NHS number"),
+        ("dob", "Date of birth"),
+        ("full_name", "Full name"),
+        ("postcode", "Postcode"),
+        ("phone", "Phone"),
+    ]
+
+    evidence_points: list[str] = []
+    matched_fields: set[str] = set()
+    conflicting_fields: set[str] = set()
+
+    for field_name, label in fields_to_compare:
+        val_a = _read_mention_field(item.mention_a, field_name)
+        val_b = _read_mention_field(item.mention_b, field_name)
+
+        if val_a is not None and val_b is not None:
+            if _normalise_for_compare(field_name, val_a) == _normalise_for_compare(
+                field_name, val_b
+            ):
+                matched_fields.add(field_name)
+                evidence_points.append(f"{label} matches ({val_a}).")
+            else:
+                conflicting_fields.add(field_name)
+                evidence_points.append(
+                    f"{label} differs (mention A: '{val_a}' vs mention B: '{val_b}')."
+                )
+        elif val_a is not None or val_b is not None:
+            evidence_points.append(
+                f"{label} present on one record only (mention A: '{val_a or 'missing'}', mention B: '{val_b or 'missing'}')."
+            )
+        else:
+            evidence_points.append(f"{label} missing on both records.")
+
+    recommended_decision: Literal["APPROVE", "REJECT", "UNCERTAIN"]
+    confidence: Literal["HIGH", "MEDIUM", "LOW"]
+
+    if "nhs_number" in conflicting_fields:
+        recommended_decision = "REJECT"
+        confidence = "HIGH"
+        reason_summary = (
+            "conflicting NHS numbers strongly indicate distinct individuals"
+        )
+    elif "dob" in conflicting_fields:
+        recommended_decision = "REJECT"
+        confidence = "MEDIUM"
+        reason_summary = (
+            "conflicting dates of birth indicate likely distinct individuals"
+        )
+    elif "nhs_number" in matched_fields:
+        recommended_decision = "APPROVE"
+        confidence = "HIGH"
+        reason_summary = "exact NHS number match with no contradictory core identifiers"
+    elif len(matched_fields) >= 2 and not conflicting_fields:
+        recommended_decision = "APPROVE"
+        confidence = "MEDIUM"
+        reason_summary = f"corroborating matches on {', '.join(sorted(matched_fields))} with no hard conflicts"
+    else:
+        recommended_decision = "UNCERTAIN"
+        confidence = "LOW"
+        reason_summary = (
+            "identifying fields are too sparse or mixed for a confident automated call"
+        )
+
+    draft_rationale = (
+        f"Tier {item.match_rule} candidate (score {item.confidence_score:.2f}, reason: {item.match_rule}). "
+        f"Recommend {recommended_decision} ({confidence} confidence) because {reason_summary}; "
+        "verify in source agency records before finalising."
+    )
+
+    return CopilotSuggestionPayload(
+        recommended_decision=recommended_decision,
+        confidence=confidence,
+        evidence_points=evidence_points,
+        draft_rationale=draft_rationale,
     )
