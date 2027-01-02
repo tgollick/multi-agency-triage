@@ -2,22 +2,26 @@ import json
 import os
 import time
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from textwrap import dedent
 from typing import Any, Literal
 
 import httpx
+import pydantic
 
 from api.models import (
     BriefingPayload,
     CopilotSuggestionPayload,
     PersonDetail,
     ReviewQueueItem,
+    StewardSuggestionResponse,
+    TriageBriefResponse,
 )
 
 
 @dataclass(frozen=True)
 class AIConfig:
-    ai_provider: str | None = "mock"
+    ai_provider: str = "mock"
     ai_base_url: str | None = None
     ai_model: str | None = None
     ai_api_key: str | None = None
@@ -35,55 +39,68 @@ def load_ai_settings(
     ai_api_key: str | None = None,
     ai_timeout_seconds: float | None = None,
 ) -> AIConfig:
-    env_timeout = os.environ.get("AI_TIMEOUT_SECONDS")
-
-    if env_timeout is None or float(env_timeout) <= 0:
-        env_timeout = None
-    else:
-        env_timeout = float(env_timeout)
-
-    ai_provider = (
+    raw_provider = (
         ai_provider if ai_provider is not None else os.environ.get("AI_PROVIDER")
     )
-    ai_provider.strip().lower() if ai_provider is not None else None
+    resolved_provider = (
+        raw_provider.strip().lower()
+        if raw_provider is not None and raw_provider.strip()
+        else "mock"
+    )
 
-    ai_base_url = (
+    raw_base_url = (
         ai_base_url if ai_base_url is not None else os.environ.get("AI_BASE_URL")
     )
-    ai_base_url = ai_base_url.strip().rstrip("/") if ai_base_url is not None else None
-
-    ai_model = ai_model if ai_model is not None else os.environ.get("AI_MODEL")
-    ai_api_key = ai_api_key if ai_api_key is not None else os.environ.get("AI_API_KEY")
-    ai_timeout_seconds = (
-        ai_timeout_seconds if ai_timeout_seconds is not None else env_timeout
+    resolved_base_url = (
+        raw_base_url.strip().rstrip("/")
+        if raw_base_url is not None and raw_base_url.strip()
+        else None
     )
 
-    if ai_provider == "openai_compatible":
-        for value in (ai_model, ai_api_key, ai_base_url):
-            if value is None:
+    raw_model = ai_model if ai_model is not None else os.environ.get("AI_MODEL")
+    resolved_model = (
+        raw_model.strip() if raw_model is not None and raw_model.strip() else None
+    )
+
+    raw_api_key = ai_api_key if ai_api_key is not None else os.environ.get("AI_API_KEY")
+    resolved_api_key = (
+        raw_api_key.strip() if raw_api_key is not None and raw_api_key.strip() else None
+    )
+
+    if ai_timeout_seconds is not None:
+        resolved_timeout = float(ai_timeout_seconds)
+    else:
+        env_timeout = os.environ.get("AI_TIMEOUT_SECONDS")
+        if env_timeout is None or not env_timeout.strip():
+            resolved_timeout = 30.0
+        else:
+            try:
+                resolved_timeout = float(env_timeout.strip())
+            except ValueError as exc:
                 raise AIServiceError(
-                    "Config needs to be correctly set when provider is openai_compatible"
-                )
-    elif ai_provider != "mock":
+                    "AI_TIMEOUT_SECONDS must be a positive number"
+                ) from exc
+
+    if resolved_timeout <= 0:
+        raise AIServiceError("AI timeout must be greater than 0")
+
+    if resolved_provider == "openai_compatible":
+        if not (resolved_base_url and resolved_model and resolved_api_key):
+            raise AIServiceError(
+                "AI_BASE_URL, AI_MODEL, and AI_API_KEY must be set when provider is openai_compatible"
+            )
+    elif resolved_provider != "mock":
         raise AIServiceError(
-            "Please sure the AI provider is set to either openai_compatible or mock"
+            "Please ensure AI_PROVIDER is set to either 'openai_compatible' or 'mock'"
         )
 
-    if ai_timeout_seconds is None:
-        return AIConfig(
-            ai_provider=ai_provider,
-            ai_base_url=ai_base_url,
-            ai_model=ai_model,
-            ai_api_key=ai_api_key,
-        )
-    else:
-        return AIConfig(
-            ai_provider=ai_provider,
-            ai_base_url=ai_base_url,
-            ai_model=ai_model,
-            ai_api_key=ai_api_key,
-            ai_timeout_seconds=ai_timeout_seconds,
-        )
+    return AIConfig(
+        ai_provider=resolved_provider,
+        ai_base_url=resolved_base_url,
+        ai_model=resolved_model,
+        ai_api_key=resolved_api_key,
+        ai_timeout_seconds=resolved_timeout,
+    )
 
 
 @dataclass(frozen=True)
@@ -458,7 +475,7 @@ def _mock_copilot(item: ReviewQueueItem) -> CopilotSuggestionPayload:
         )
 
     draft_rationale = (
-        f"Tier {item.match_rule} candidate (score {item.confidence_score:.2f}, reason: {item.match_rule}). "
+        f"Candidate matched by {item.match_rule} (score {item.confidence_score:.2f}). "
         f"Recommend {recommended_decision} ({confidence} confidence) because {reason_summary}; "
         "verify in source agency records before finalising."
     )
@@ -468,4 +485,120 @@ def _mock_copilot(item: ReviewQueueItem) -> CopilotSuggestionPayload:
         confidence=confidence,
         evidence_points=evidence_points,
         draft_rationale=draft_rationale,
+    )
+
+
+def _ground_briefing(
+    payload: BriefingPayload,
+    person: PersonDetail,
+    redacted_markings: list[str],
+) -> BriefingPayload:
+    # Mention ID grounding (preserve order, deduplicate, drop hallucinated IDs)
+    valid_mention_ids = {mention.mention_id for mention in person.mentions}
+    clean_mention_ids: list[str] = []
+    seen_ids: set[str] = set()
+
+    for mention_id in payload.cited_mention_ids:
+        if mention_id in valid_mention_ids and mention_id not in seen_ids:
+            seen_ids.add(mention_id)
+            clean_mention_ids.append(mention_id)
+
+    # Deterministic redaction notice enforcement
+    if not redacted_markings:
+        clean_redaction_notice: list[str] = []
+    else:
+        clean_redaction_notice = list(payload.redaction_notice)
+        for marking in redacted_markings:
+            normalised = marking.strip()
+            if not any(
+                normalised.lower() in notice.lower()
+                for notice in clean_redaction_notice
+            ):
+                clean_redaction_notice.append(f"{normalised.upper()} fields withheld.")
+
+    return payload.model_copy(
+        update={
+            "cited_mention_ids": clean_mention_ids,
+            "redaction_notice": clean_redaction_notice,
+        }
+    )
+
+
+def generate_triage_briefing(
+    person: PersonDetail, actor_role: str, config: AIConfig | None = None
+) -> TriageBriefResponse:
+    if config is None:
+        config = load_ai_settings()
+
+    redacted_markings = _extract_redacted_markings(person)
+
+    if config.ai_provider == "mock":
+        brief_response = _mock_briefing(person, actor_role, redacted_markings)
+        model_used = "mock-deterministic"
+    elif config.ai_provider == "openai_compatible":
+        try:
+            system_prompt, user_prompt = _build_briefing_prompts(person, actor_role)
+            raw_response = _call_openai_compatible(
+                config,
+                system_prompt,
+                user_prompt,
+                "triage_briefing",
+                BriefingPayload.model_json_schema(),
+            )
+            brief_response = BriefingPayload.model_validate(raw_response.raw_json)
+        except pydantic.ValidationError as exc:
+            raise AIServiceError(
+                "Error validating response schema against BriefingPayload model"
+            ) from exc
+        model_used = raw_response.model_used
+    else:
+        raise AIServiceError(f"Unsupported AI provider: {config.ai_provider!r}")
+
+    grounded = _ground_briefing(brief_response, person, redacted_markings)
+
+    return TriageBriefResponse(
+        **grounded.model_dump(),
+        person_id=person.person_id,
+        actor_role=actor_role,
+        model_used=model_used,
+        generated_at=datetime.now(UTC),
+    )
+
+
+def generate_steward_suggestion(
+    item: ReviewQueueItem, config: AIConfig | None = None
+) -> StewardSuggestionResponse:
+    if config is None:
+        config = load_ai_settings()
+
+    if config.ai_provider == "mock":
+        suggestion_response = _mock_copilot(item)
+        model_used = "mock-deterministic"
+    elif config.ai_provider == "openai_compatible":
+        try:
+            system_prompt, user_prompt = _build_copilot_prompts(item)
+            raw_response = _call_openai_compatible(
+                config,
+                system_prompt,
+                user_prompt,
+                "steward_suggestion",
+                CopilotSuggestionPayload.model_json_schema(),
+            )
+            suggestion_response = CopilotSuggestionPayload.model_validate(
+                raw_response.raw_json
+            )
+        except pydantic.ValidationError as exc:
+            raise AIServiceError(
+                "Error validating response schema against CopilotSuggestionPayload model"
+            ) from exc
+        model_used = raw_response.model_used
+    else:
+        raise AIServiceError(f"Unsupported AI provider: {config.ai_provider!r}")
+
+    return StewardSuggestionResponse(
+        **suggestion_response.model_dump(),
+        mention_id_a=item.mention_id_a,
+        mention_id_b=item.mention_id_b,
+        model_used=model_used,
+        generated_at=datetime.now(UTC),
     )
