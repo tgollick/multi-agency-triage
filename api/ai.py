@@ -413,7 +413,7 @@ def _mock_copilot(item: ReviewQueueItem) -> CopilotSuggestionPayload:
     fields_to_compare = [
         ("nhs_number", "NHS number"),
         ("dob", "Date of birth"),
-        ("full_name", "Full name"),
+        ("full_name_norm", "Full name"),
         ("postcode", "Postcode"),
         ("phone", "Phone"),
     ]
